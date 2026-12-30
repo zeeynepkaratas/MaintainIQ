@@ -29,7 +29,11 @@ public interface IWorkOrderRepository : IRepository<WorkOrder>
     Task<bool> ExistsPreventiveOccurrenceAsync(int maintenancePlanId, DateOnly dueDate, CancellationToken cancellationToken = default);
 }
 
-public interface IFailureRepository : IRepository<Failure>;
+public interface IFailureRepository : IRepository<Failure>
+{
+    Task<IReadOnlyList<FailureCauseOption>> GetCausesAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<FailureListItemDto>> GetListAsync(CancellationToken cancellationToken = default);
+}
 
 public interface ISparePartRepository : IRepository<SparePart>
 {

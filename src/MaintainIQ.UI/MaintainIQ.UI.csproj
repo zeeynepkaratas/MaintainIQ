@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <InternalsVisibleTo Include="UiSmoke" />
     <PackageReference Include="DevExpress.Win.Grid" Version="25.2.3" />
+    <PackageReference Include="DevExpress.Win.TreeList" Version="25.2.3" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
     <ProjectReference Include="..\MaintainIQ.Services\MaintainIQ.Services.csproj" />
   </ItemGroup>
 

@@ -43,12 +43,45 @@ public sealed class MaintenancePlan : BaseEntity
     public DateOnly AnchorDate { get; private set; }
     public DateTimeOffset? LastDoneAt { get; private set; }
     public bool IsActive { get; private set; } = true;
+    public decimal RecordedOperatingHours { get; private set; }
+    public decimal? NextDueOperatingHours { get; private set; }
+
+    public void ConfigureOperatingHours(decimal currentHours, decimal nextDueHours)
+    {
+        if (NextDueOperatingHours is not null)
+            throw new DomainValidationException("Saatlik plan zaten yapılandırıldı; sayaç okuma işlemini kullanın.");
+        ValidateHours(currentHours);
+        ValidateHours(nextDueHours);
+        if (PeriodUnit != MaintenancePeriodUnit.WorkingHour || nextDueHours <= currentHours)
+            throw new DomainValidationException("Saatlik plan için sonraki sayaç eşiği mevcut sayaçtan büyük olmalıdır.");
+        RecordedOperatingHours = currentHours;
+        NextDueOperatingHours = nextDueHours;
+    }
+
+    public void RecordOperatingHours(decimal hours, DateOnly recordedOn, DateTimeOffset changedAt)
+    {
+        ValidateHours(hours);
+        if (PeriodUnit != MaintenancePeriodUnit.WorkingHour || hours < RecordedOperatingHours)
+            throw new DomainValidationException("Çalışma saati sayacı geriye alınamaz ve yalnızca saatlik planda kullanılabilir.");
+        RecordedOperatingHours = hours;
+        // İlk eşik geçildiğinde gerçek gözlem tarihi vade olur. Aynı gün en fazla bir emir.
+        if (NextDueOperatingHours is decimal due && hours >= due && NextDueDate < recordedOn)
+            NextDueDate = recordedOn;
+        MarkUpdated(changedAt);
+    }
+
+    private static void ValidateHours(decimal hours)
+    {
+        if (hours < 0 || hours > 1_000_000_000m || decimal.Round(hours, 2) != hours)
+            throw new DomainValidationException("Sayaç 0–1.000.000.000 arasında ve en fazla iki ondalık basamaklı olmalıdır.");
+    }
 
     internal static MaintenancePlan Rehydrate(
         int id, int equipmentId, string name, int periodValue, MaintenancePeriodUnit periodUnit,
         Priority priority, int estimatedDurationMinutes, DateOnly nextDueDate, bool isActive,
         DateTimeOffset createdAt, DateTimeOffset updatedAt, byte[] rowVersion,
-        DateOnly? anchorDate = null, DateTimeOffset? lastDoneAt = null)
+        DateOnly? anchorDate = null, DateTimeOffset? lastDoneAt = null,
+        decimal recordedOperatingHours = 0, decimal? nextDueOperatingHours = null)
     {
         var plan = new MaintenancePlan(
             equipmentId, name, periodValue, periodUnit, priority,
@@ -57,6 +90,8 @@ public sealed class MaintenancePlan : BaseEntity
             IsActive = isActive,
             AnchorDate = anchorDate ?? nextDueDate,
             LastDoneAt = lastDoneAt,
+            RecordedOperatingHours = recordedOperatingHours,
+            NextDueOperatingHours = nextDueOperatingHours,
         };
         plan.RestorePersistenceState(id, createdAt, updatedAt, rowVersion);
         return plan;
@@ -68,6 +103,8 @@ public sealed class MaintenancePlan : BaseEntity
     /// <summary>Takvimdeki, verilen tarihten kesinlikle sonraki ilk vade.</summary>
     public DateOnly NextOccurrenceAfter(DateOnly date)
     {
+        if (PeriodUnit == MaintenancePeriodUnit.WorkingHour)
+            throw new DomainValidationException("Saatlik vade takvimden hesaplanamaz; sayaç okuması gereklidir.");
         if (date < AnchorDate)
         {
             return AnchorDate;
@@ -90,7 +127,9 @@ public sealed class MaintenancePlan : BaseEntity
 
     public void AdvanceDueDate() => NextDueDate = NextOccurrenceAfter(NextDueDate);
 
-    public bool IsDue(DateOnly today) => IsActive && NextDueDate <= today;
+    public bool IsDue(DateOnly today) => IsActive && NextDueDate <= today
+        && (PeriodUnit != MaintenancePeriodUnit.WorkingHour
+            || NextDueOperatingHours is decimal hours && RecordedOperatingHours >= hours);
 
     /// <summary>
     /// Mevcut vade için iş emri üretildiğinde çağrılır. Vade bugünün arkasında kalmışsa kaçırılan
@@ -109,6 +148,16 @@ public sealed class MaintenancePlan : BaseEntity
         }
 
         var generatedFor = NextDueDate;
+        if (PeriodUnit == MaintenancePeriodUnit.WorkingHour)
+        {
+            if (NextDueOperatingHours is not decimal threshold || RecordedOperatingHours < threshold)
+                throw new BusinessRuleException("PM-NOT-DUE", "Çalışma saati eşiğine ulaşılmadı.");
+            var skippedHours = decimal.Floor((RecordedOperatingHours - threshold) / PeriodValue);
+            NextDueOperatingHours = threshold + ((skippedHours + 1) * PeriodValue);
+            NextDueDate = today.AddDays(1);
+            MarkUpdated(changedAt);
+            return checked((int)skippedHours);
+        }
         NextDueDate = NextOccurrenceAfter(today);
         MarkUpdated(changedAt);
         return CountOccurrencesBetween(generatedFor, today);
@@ -119,7 +168,7 @@ public sealed class MaintenancePlan : BaseEntity
     {
         var completedOn = DateOnly.FromDateTime(completedAt.DateTime);
         LastDoneAt = completedAt;
-        if (NextDueDate <= completedOn)
+        if (PeriodUnit != MaintenancePeriodUnit.WorkingHour && NextDueDate <= completedOn)
         {
             NextDueDate = NextOccurrenceAfter(completedOn);
         }

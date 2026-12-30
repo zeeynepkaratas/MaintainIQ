@@ -1,5 +1,20 @@
 # UI yönergeleri
 
+## Uygulanan görsel dil
+
+- Lacivert navigasyon: #122032; turkuaz birincil eylem: #008580.
+- Çalışma zemini: #F4F7FB; beyaz kartlar ve #E2E9F0 ayırıcılar.
+- Ortak `UiColors`, `UiDesign`, `PageHeading`, `MetricCards`, `EmptyState` bileşenleri kullanılır.
+- Başlıklar 23 pt; tablo satırları 10 pt / 38 px; üst bilgi ve metadata 9 pt.
+- Bir ekranda tek belirgin birincil eylem bulunur. Yenileme ve ikincil eylemler beyazdır.
+- Kodla üretilen SVG ikonları çözünürlükten bağımsızdır. Rastgele emoji veya bitmap ikon karışımı yoktur.
+- Kartlardaki tüm sayılar servis verisinden hesaplanır; örnek veriler DMO kodu/Demo açıklamasıyla ayrılır.
+- Görsel kontrolün ilk çıktısı: `screenshots/phase8-overview.png`.
+
+Ekipman detay paneli Genel / Arızalar / Bakım / Fotoğraflar sekmelerini, QR kaydetmeyi ve
+etiket önizlemesini içerir. Fotoğraf arşivi `%LOCALAPPDATA%/MaintainIQ/attachments` altında
+normal uygulama ve yerel UiSmoke tarafından ortak kullanılır; dosyalar Git'e girmez.
+
 ## Navigasyon
 
 Ana pencere bir Ribbon ve sol modül menüsü kullanır. Modüller Dashboard, Ekipman, Arızalar, İş Emirleri, Yedek Parça, Teknisyenler, Bakım Takvimi, Analiz, Raporlar, Advisor ve Yönetim olarak gruplanır. Yetkisiz modül görünmez, servis katmanı ayrıca yetki doğrular.

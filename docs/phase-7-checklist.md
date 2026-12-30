@@ -8,8 +8,8 @@
 - [x] İdempotentlik: kodda `ExistsPreventiveOccurrenceAsync` (UPDLOCK, HOLDLOCK) kontrolü, DB'de `UX_WorkOrder_PreventiveOccurrence`. Eşzamanlı çakışmada 2601/2627 hatası "zaten var" olarak raporlanıyor.
 - [x] Gecikmiş planda kaçırılan dönemler için tek iş emri üretiliyor; atlanan dönem sayısı sonuçta raporlanıyor.
 - [x] Önleyici iş emri tamamlanınca `LastDoneAt` ve `NextDueDate`, Complete transaction'ının içinde güncelleniyor.
-- [ ] Tetikleme (açılışta bir kez, "Şimdi çalıştır" butonu, saatlik WinForms Timer) UI'a bağlanacak, **Faz 8**. Servis tarafı hazır, ayarlar `appsettings.json` içinde `MaintenanceEngine` bölümünde.
-- [ ] Çalışma saati tabanlı periyot **ertelendi**: ekipmanda sayaç verisi yok. Takvim periyotları tam çalışıyor.
+- [x] Giriş sonrası bir kez, "Şimdi çalıştır" ve saatlik WinForms Timer motoru çağırıyor. Aynı anda birden fazla tetik üst üste binmiyor; kapanışta iptal ediliyor. Oturum sonrası manuel doğrulama Faz 8 kontrol listesinde açık.
+- [x] WorkingHour periyodu, plan bazında kalıcı sayaç ve sonraki saat eşiği eklendi. RecordOperatingHoursAsync geriye giden/uygunsuz okumayı reddeder. Eşik geçilince emir üretilir; kaçırılan saat dönemleri tek emirde birleştirilir. Aynı plan için aynı gün en fazla bir emir korunur; sonraki eşik aynı gün tekrar geçilirse ertesi gün işlenir.
 
 ## KPI
 
@@ -34,16 +34,16 @@
 
 ## Veritabanı
 
-- [x] `V004`: `Equipment.IsCritical`, `Equipment.WarrantyEndDate`, `MaintenancePlan.AnchorDate`, `MaintenancePlan.LastDoneAt` ve iki KPI indeksi. Tekrar çalıştırılabilir; `db/verify.sql` 4 göç bekliyor.
+- [x] V004 güvenilirlik profili/analitik; V005 çalışma saati sayaçları; V006 referans adları UTF-8 onarımı. db/verify.sql 6 göç bekliyor; gerçek SQL doğrulaması PASS.
 
 ## Test ve kalite
 
-- [x] 210 CI uyumlu birim testi ve 12 SQL Server entegrasyon testi başarılı (toplam 222).
+- [x] Güncel Release doğrulaması: 218 birim + 13 gerçek SQL entegrasyon = 231 test başarılı; atlanan test yok.
 - [x] Plan motoru: idempotentlik (birim + gerçek SQL), gecikmiş plan, ay sonu ve artık yıl, pasif plan.
 - [x] KPI: elle hesaplanmış örnekle birebir eşleşme; sıfır bölme koruması; dönem içi gözlem.
 - [x] Advisor: her kural için tetikleyen ve tetiklemeyen veri, eşik değişimi, LLM geri düşüşü.
 - [x] QR: üret → ZXing ile çöz → ayrıştır gidiş-dönüş testi.
-- [x] Satır kapsamı: Domain %96,55, Services %94,39.
+- [x] Güncel satır kapsamı: Domain %96,09, Services %93,78. CI eşikleri (%85 / %70) sağlanıyor.
 
 ## Bağımlılıklar
 

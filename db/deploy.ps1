@@ -9,12 +9,12 @@ $sqlcmd = Get-Command sqlcmd -ErrorAction Stop
 $migrationDirectory = Join-Path $PSScriptRoot 'migrations'
 $createDatabaseScript = Join-Path $PSScriptRoot '00-create-database.sql'
 
-& $sqlcmd.Source -S $ServerInstance -E -b -I -i $createDatabaseScript
+& $sqlcmd.Source -S $ServerInstance -E -b -I -f 65001 -i $createDatabaseScript
 if ($LASTEXITCODE -ne 0) { throw 'Database creation script failed.' }
 
 Get-ChildItem $migrationDirectory -Filter 'V*.sql' | Sort-Object Name | ForEach-Object {
     Write-Host "Applying $($_.Name)..."
-    & $sqlcmd.Source -S $ServerInstance -E -b -I -d $Database -i $_.FullName
+    & $sqlcmd.Source -S $ServerInstance -E -b -I -f 65001 -d $Database -i $_.FullName
     if ($LASTEXITCODE -ne 0) { throw "Migration $($_.Name) failed." }
 }
 

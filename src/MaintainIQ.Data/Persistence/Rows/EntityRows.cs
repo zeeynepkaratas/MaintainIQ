@@ -46,6 +46,8 @@ internal sealed class FailureRow : EntityRow
 
 internal sealed class MaintenancePlanRow : EntityRow
 {
+    public decimal RecordedOperatingHours { get; init; }
+    public decimal? NextDueOperatingHours { get; init; }
     public int EquipmentId { get; init; }
     public string Name { get; init; } = string.Empty;
     public int PeriodValue { get; init; }

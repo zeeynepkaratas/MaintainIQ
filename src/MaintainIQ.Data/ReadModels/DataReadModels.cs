@@ -2,6 +2,22 @@ using MaintainIQ.Domain.Enums;
 
 namespace MaintainIQ.Data.ReadModels;
 
+public sealed record FailureCauseOption(int Id, string Code, string Name);
+
+public sealed class FailureListItemDto
+{
+    public int Id { get; init; }
+    public int EquipmentId { get; init; }
+    public string EquipmentName { get; init; } = "";
+    public string CauseName { get; init; } = "";
+    public string ReportedBy { get; init; } = "";
+    public FailureSeverity Severity { get; init; }
+    public FailureStatus Status { get; init; }
+    public string Description { get; init; } = "";
+    public DateTimeOffset ReportedAt { get; init; }
+    public string? WorkOrderNumber { get; init; }
+}
+
 public sealed class EquipmentTreeItemDto
 {
     public int Id { get; init; }

@@ -25,7 +25,8 @@ internal static class EntityMappers
         row.Id, row.EquipmentId, row.Name, row.PeriodValue, (MaintenancePeriodUnit)row.PeriodUnit,
         (Priority)row.Priority, row.EstimatedDurationMinutes, DateOnly.FromDateTime(row.NextDueDate),
         row.IsActive, row.CreatedAt, row.UpdatedAt, row.RowVersion,
-        row.AnchorDate is DateTime anchor ? DateOnly.FromDateTime(anchor) : null, row.LastDoneAt);
+        row.AnchorDate is DateTime anchor ? DateOnly.FromDateTime(anchor) : null, row.LastDoneAt,
+        row.RecordedOperatingHours, row.NextDueOperatingHours);
 
     public static Technician ToDomain(this TechnicianRow row) => Technician.Rehydrate(
         row.Id, row.EmployeeNumber, row.FirstName, row.LastName, row.Specialty,

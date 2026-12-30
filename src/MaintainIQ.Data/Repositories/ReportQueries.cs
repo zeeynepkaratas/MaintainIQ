@@ -272,6 +272,7 @@ public sealed class ReportQueries(IDbConnectionFactory connectionFactory) : IRep
             FROM dbo.MaintenancePlan mp
             INNER JOIN @Scope s ON s.Id = mp.EquipmentId
             WHERE mp.IsActive = 1 AND mp.NextDueDate < @Today
+              AND (mp.PeriodUnit<>5 OR mp.RecordedOperatingHours>=mp.NextDueOperatingHours)
             UNION ALL
             SELECT w.MaintenancePlanId, w.EquipmentId, mp.Name, w.DueDate, w.Number
             FROM dbo.WorkOrder w

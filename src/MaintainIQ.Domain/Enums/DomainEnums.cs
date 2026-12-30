@@ -65,6 +65,7 @@ public enum MaintenancePeriodUnit
     Week = 2,
     Month = 3,
     Year = 4,
+    WorkingHour = 5,
 }
 
 public enum AttachmentOwnerType

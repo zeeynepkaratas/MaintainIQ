@@ -42,7 +42,7 @@ public sealed class Failure : BaseEntity
         Severity = severity;
         Description = Guard.Required(description, "Arıza açıklaması", 2000);
         ReportedByPersonId = reportedByPersonId;
-        ReportedAt = reportedAt;
+        ReportedAt = CreatedAt;
     }
 
     public int EquipmentId { get; private set; }

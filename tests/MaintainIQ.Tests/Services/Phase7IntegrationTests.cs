@@ -23,6 +23,63 @@ public sealed class Phase7IntegrationTests
     private readonly SqlConnectionFactory _connectionFactory = new(DataFixture.ConnectionString);
 
     [Fact]
+    public async Task FailureCauseReferenceNames_AreValidTurkish()
+    {
+        await using var connection = await OpenAsync();
+        var name = await connection.ExecuteScalarAsync<string>("SELECT Name FROM dbo.FailureCause WHERE Code=N'OTHER';");
+        Assert.Equal("Diğer", name);
+    }
+
+    [Fact]
+    public async Task FailureList_ContainsEquipmentCauseReporterAndLinkedWorkOrder()
+    {
+        var ids = await CreateHierarchyAsync();
+        try
+        {
+            var service = new MaintainIQ.Services.Failures.FailureService(new ServiceDataSessionFactory(_connectionFactory),
+                CurrentUser(ids.PersonId), new PermissionService(CurrentUser(ids.PersonId)), new SystemClock(), new WorkOrderNumberGenerator());
+            var cause = (await service.GetCausesAsync()).First();
+            var id = await service.ReportAsync(new(ids.ChildId, cause.Id, FailureSeverity.High, "UI liste entegrasyon testi"));
+            await service.AcknowledgeAsync(id);
+            await service.CreateWorkOrderAsync(id, Priority.Normal);
+            var row = Assert.Single((await service.GetListAsync()).Where(x => x.Id == id));
+            Assert.Equal(FailureStatus.InReview, row.Status);
+            Assert.Equal(cause.Name, row.CauseName);
+            Assert.NotEmpty(row.EquipmentName);
+            Assert.NotEmpty(row.ReportedBy);
+            Assert.NotNull(row.WorkOrderNumber);
+        }
+        finally { await CleanupAsync(ids); }
+    }
+
+    [Fact]
+    public async Task OperatingHourPlan_PersistsReading_AndGeneratesOnlyAtThreshold()
+    {
+        var ids = await CreateHierarchyAsync();
+        try
+        {
+            var currentTime = DateTimeOffset.Now;
+            // SQL rounds .900 upward; this must not make the persisted creation
+            // time later than the fixed clock used by the immediate update.
+            var now = currentTime.AddTicks(-(currentTime.Ticks % TimeSpan.TicksPerSecond)).AddMilliseconds(900);
+            var today = DateOnly.FromDateTime(now.DateTime);
+            var service = PlanService(ids.PersonId, now);
+            var id = await service.CreateAsync(new CreateMaintenancePlanCommand(ids.ChildId, "Sayaç testi", 500,
+                MaintenancePeriodUnit.WorkingHour, Priority.Normal, 60, today, 1000, 1500));
+            await service.RecordOperatingHoursAsync(id, 1499);
+            Assert.DoesNotContain((await service.GenerateDueWorkOrdersAsync(now)).Items, i => i.MaintenancePlanId == id);
+            await service.RecordOperatingHoursAsync(id, 2600);
+            var result = await service.GenerateDueWorkOrdersAsync(now);
+            Assert.Contains(result.Items, i => i.MaintenancePlanId == id && i.Outcome == PlanGenerationOutcome.Created && i.SkippedOccurrences == 2);
+            var plan = await service.GetAsync(id);
+            Assert.Equal(2600, plan.RecordedOperatingHours);
+            Assert.Equal(3000, plan.NextDueOperatingHours);
+            Assert.DoesNotContain((await service.GenerateDueWorkOrdersAsync(now)).Items, i => i.MaintenancePlanId == id);
+        }
+        finally { await CleanupAsync(ids); }
+    }
+
+    [Fact]
     public async Task PlanEngine_SecondRunOnSameDay_DoesNotCreateDuplicateWorkOrder()
     {
         var ids = await CreateHierarchyAsync();

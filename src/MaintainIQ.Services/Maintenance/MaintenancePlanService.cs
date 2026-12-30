@@ -17,7 +17,9 @@ public sealed record CreateMaintenancePlanCommand(
     MaintenancePeriodUnit PeriodUnit,
     Priority Priority,
     int EstimatedDurationMinutes,
-    DateOnly FirstDueDate);
+    DateOnly FirstDueDate,
+    decimal CurrentOperatingHours = 0,
+    decimal? FirstDueOperatingHours = null);
 
 public sealed record UpdateMaintenancePlanCommand(
     int Id,
@@ -57,6 +59,7 @@ public interface IMaintenancePlanService
     Task UpdateAsync(UpdateMaintenancePlanCommand command, CancellationToken cancellationToken = default);
     Task ActivateAsync(int id, CancellationToken cancellationToken = default);
     Task DeactivateAsync(int id, CancellationToken cancellationToken = default);
+    Task RecordOperatingHoursAsync(int id, decimal hours, CancellationToken cancellationToken = default);
     Task<MaintenancePlan> GetAsync(int id, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<MaintenancePlan>> GetAllAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<MaintenancePlan>> GetForEquipmentAsync(int equipmentId, CancellationToken cancellationToken = default);
@@ -99,6 +102,9 @@ public sealed class MaintenancePlanService(
             var plan = new MaintenancePlan(
                 command.EquipmentId, command.Name, command.PeriodValue, command.PeriodUnit,
                 command.Priority, command.EstimatedDurationMinutes, command.FirstDueDate, now);
+            if (command.PeriodUnit == MaintenancePeriodUnit.WorkingHour)
+                plan.ConfigureOperatingHours(command.CurrentOperatingHours,
+                    command.FirstDueOperatingHours ?? command.CurrentOperatingHours + command.PeriodValue);
             var id = await session.MaintenancePlans.AddAsync(plan, cancellationToken).ConfigureAwait(false);
             await _audit.WriteAsync(
                 session, nameof(MaintenancePlan), id.ToString(), "Created", null, Snapshot(plan),
@@ -110,9 +116,21 @@ public sealed class MaintenancePlanService(
     public Task UpdateAsync(UpdateMaintenancePlanCommand command, CancellationToken cancellationToken = default)
     {
         permissions.Ensure(Permission.ManageMaintenancePlan);
-        return MutateAsync(command.Id, "Updated", (plan, now) => plan.Update(
+        return MutateAsync(command.Id, "Updated", (plan, now) =>
+        {
+            if ((plan.PeriodUnit == MaintenancePeriodUnit.WorkingHour) != (command.PeriodUnit == MaintenancePeriodUnit.WorkingHour))
+                throw new DomainValidationException("Takvim/saat türünü değiştirmek için eski planı pasifleştirip yeni plan oluşturun.");
+            plan.Update(
             command.Name, command.PeriodValue, command.PeriodUnit, command.Priority,
-            command.EstimatedDurationMinutes, command.NextDueDate, now), cancellationToken);
+            command.EstimatedDurationMinutes, command.NextDueDate, now);
+        }, cancellationToken);
+    }
+
+    public Task RecordOperatingHoursAsync(int id, decimal hours, CancellationToken cancellationToken = default)
+    {
+        permissions.Ensure(Permission.ManageMaintenancePlan);
+        return MutateAsync(id, "OperatingHoursRecorded", (plan, now) =>
+            plan.RecordOperatingHours(hours, DateOnly.FromDateTime(now.LocalDateTime), now), cancellationToken);
     }
 
     public Task ActivateAsync(int id, CancellationToken cancellationToken = default)
@@ -281,6 +299,8 @@ public sealed class MaintenancePlanService(
         plan.NextDueDate,
         plan.AnchorDate,
         plan.LastDoneAt,
+        plan.RecordedOperatingHours,
+        plan.NextDueOperatingHours,
         plan.IsActive,
     };
 }

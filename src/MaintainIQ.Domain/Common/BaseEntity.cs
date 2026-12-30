@@ -4,8 +4,10 @@ public abstract class BaseEntity
 {
     protected BaseEntity(DateTimeOffset createdAt)
     {
-        CreatedAt = createdAt;
-        UpdatedAt = createdAt;
+        // The database stores entity timestamps as datetimeoffset(0). Truncate rather
+        // than round so a freshly reloaded entity never appears created in the future.
+        CreatedAt = ToStoragePrecision(createdAt);
+        UpdatedAt = CreatedAt;
     }
 
     public int Id { get; protected set; }
@@ -23,8 +25,11 @@ public abstract class BaseEntity
             throw new DomainValidationException("Güncelleme zamanı oluşturma zamanından önce olamaz.");
         }
 
-        UpdatedAt = updatedAt;
+        UpdatedAt = ToStoragePrecision(updatedAt);
     }
+
+    private static DateTimeOffset ToStoragePrecision(DateTimeOffset value) =>
+        value.AddTicks(-(value.Ticks % TimeSpan.TicksPerSecond));
 
     internal void RestorePersistenceState(
         int id,

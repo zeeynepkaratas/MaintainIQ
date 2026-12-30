@@ -1,10 +1,12 @@
 using MaintainIQ.Domain.Entities;
+using MaintainIQ.Domain.Common;
 using MaintainIQ.Domain.Enums;
 using MaintainIQ.Services.Auditing;
 using MaintainIQ.Services.Common;
 using MaintainIQ.Services.Persistence;
 using MaintainIQ.Services.Security;
 using MaintainIQ.Services.WorkOrders;
+using MaintainIQ.Data.ReadModels;
 
 namespace MaintainIQ.Services.Failures;
 
@@ -12,6 +14,9 @@ public sealed record ReportFailureCommand(int EquipmentId, int CauseId, FailureS
 
 public interface IFailureService
 {
+    Task<IReadOnlyList<FailureListItemDto>> SearchAsync(FailureFilter filter, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<FailureListItemDto>> GetListAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<FailureCauseOption>> GetCausesAsync(CancellationToken cancellationToken = default);
     Task<int> ReportAsync(ReportFailureCommand command, CancellationToken cancellationToken = default);
     Task AcknowledgeAsync(int failureId, CancellationToken cancellationToken = default);
     Task ResolveAsync(int failureId, CancellationToken cancellationToken = default);
@@ -29,6 +34,36 @@ public sealed class FailureService(
     IWorkOrderNumberGenerator numberGenerator) : IFailureService
 {
     private readonly AuditWriter _audit = new(currentUser);
+
+    public Task<IReadOnlyList<FailureListItemDto>> SearchAsync(FailureFilter filter, CancellationToken cancellationToken = default)
+    {
+        EnsureAuthenticated();
+        return ServiceTransaction.RunAsync(sessionFactory, async session =>
+        {
+            var rows = await session.Failures.GetListAsync(cancellationToken).ConfigureAwait(false);
+            var tree = filter.EquipmentId.HasValue
+                ? await session.Equipment.GetTreeAsync(cancellationToken).ConfigureAwait(false)
+                : Array.Empty<EquipmentTreeItemDto>();
+            return FailureFiltering.Apply(rows, tree, filter);
+        }, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<FailureListItemDto>> GetListAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureAuthenticated();
+        return ServiceTransaction.RunAsync(sessionFactory, session => session.Failures.GetListAsync(cancellationToken), cancellationToken);
+    }
+
+    public Task<IReadOnlyList<FailureCauseOption>> GetCausesAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureAuthenticated();
+        return ServiceTransaction.RunAsync(sessionFactory, session => session.Failures.GetCausesAsync(cancellationToken), cancellationToken);
+    }
+
+    private void EnsureAuthenticated()
+    {
+        if (!currentUser.IsAuthenticated) throw new PermissionDeniedException("Arızaları görüntülemek için oturum açılmalıdır.");
+    }
 
     public Task<int> ReportAsync(ReportFailureCommand command, CancellationToken cancellationToken = default)
     {

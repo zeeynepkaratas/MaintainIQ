@@ -3,11 +3,31 @@ using MaintainIQ.Data.Persistence.Mappers;
 using MaintainIQ.Data.Persistence.Rows;
 using MaintainIQ.Data.Transactions;
 using MaintainIQ.Domain.Entities;
+using MaintainIQ.Data.ReadModels;
 
 namespace MaintainIQ.Data.Repositories;
 
 public sealed class FailureRepository : Repository<Failure>, IFailureRepository
 {
+    public async Task<IReadOnlyList<FailureCauseOption>> GetCausesAsync(CancellationToken cancellationToken = default) =>
+        (await UnitOfWork.Connection.QueryAsync<FailureCauseOption>(Command(
+            "SELECT Id, Code, Name FROM dbo.FailureCause WHERE IsActive=1 ORDER BY Name;", null, cancellationToken))).ToArray();
+
+    public async Task<IReadOnlyList<FailureListItemDto>> GetListAsync(CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT f.Id,f.EquipmentId,e.Name AS EquipmentName,c.Name AS CauseName,
+                CONCAT(p.FirstName,N' ',p.LastName) AS ReportedBy,f.Severity,f.Status,f.Description,f.ReportedAt,
+                wo.Number AS WorkOrderNumber
+            FROM dbo.Failure f
+            INNER JOIN dbo.Equipment e ON e.Id=f.EquipmentId
+            INNER JOIN dbo.FailureCause c ON c.Id=f.CauseId
+            INNER JOIN dbo.Person p ON p.Id=f.ReportedByPersonId
+            OUTER APPLY (SELECT TOP(1) w.Number FROM dbo.WorkOrder w WHERE w.FailureId=f.Id ORDER BY w.Id DESC) wo
+            ORDER BY f.ReportedAt DESC,f.Id DESC;
+            """;
+        return (await UnitOfWork.Connection.QueryAsync<FailureListItemDto>(Command(sql, null, cancellationToken))).ToArray();
+    }
     private const string ById = """
         SELECT Id, EquipmentId, CauseId, Severity, Status, Description, ReportedByPersonId,
                ReportedAt, ResolvedAt, CreatedAt, UpdatedAt, RowVersion
