@@ -48,6 +48,7 @@ internal sealed class FailureForm : ModuleForm
         BuildFilters();
         Action("Yenile (F5)", ReloadAsync);
         Action("Arıza bildir", ReportAsync, presenter.CanReport);
+        Action("AI ile analiz et", AnalyzeAsync).ImageOptions.SvgImage = UiDesign.Icon("overview");
         Action("Kabul et", async () => { await presenter.AcknowledgeAsync(Selected().Id); await ReloadAsync(); }, presenter.CanManage);
         Action("İş emri oluştur", CreateOrderAsync, presenter.CanCreateOrder);
         Action("Düzeni kaydet", () => { Directory.CreateDirectory(Path.GetDirectoryName(_layoutPath)!); _view.SaveLayoutToXml(_layoutPath); Status.Text = "Kişisel tablo düzeni kaydedildi."; return Task.CompletedTask; });
@@ -66,6 +67,32 @@ internal sealed class FailureForm : ModuleForm
 
     private FailureListItemDto Selected() => (_view.GetFocusedRow() as FailureGridRow)?.Item
         ?? throw new DomainValidationException("Önce bir arıza seçin.");
+
+    private async Task AnalyzeAsync()
+    {
+        var row = new FailureGridRow(Selected());
+        var key = Environment.GetEnvironmentVariable("MAINTAINIQ_LLM_API_KEY");
+        if (string.IsNullOrWhiteSpace(key)) key = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+        if (string.IsNullOrWhiteSpace(key))
+            throw new DomainValidationException("OPENAI_API_KEY ortam değişkenini tanımlayıp uygulamayı yeniden açın.");
+
+        var details = $"Ekipman: {row.EquipmentName}\nCiddiyet: {row.Severity}\nAçıklama: {row.Description}";
+        var title = $"AI arıza analizi • #{row.Id}";
+        if (XtraMessageBox.Show(this, $"Bu bilgiler analiz için OpenAI'a gönderilsin mi? API ücreti oluşabilir.\n\n{details}",
+            title, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+
+        Status.Text = "Arıza analiz ediliyor…";
+        try
+        {
+            var result = await FailureAnalysis.AnalyzeAsync(key, details);
+            if (!IsDisposed)
+                XtraMessageBox.Show(this, $"{row.EquipmentName}\n\n{result}\n\nBu bir ön değerlendirmedir. Uzman doğrulaması gerekir.", title);
+        }
+        finally
+        {
+            if (!IsDisposed) Status.Text = "";
+        }
+    }
 
     protected override async Task ReloadAsync()
     {
