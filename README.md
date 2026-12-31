@@ -61,6 +61,18 @@ SQL Server olmadan, örnek veriyle ekranlara bakmak için (başlıkta GÖRSEL Ö
 dotnet run --project tools/UiSmoke -- --layout-only Admin      # Supervisor, Technician veya Operator da olabilir
 ```
 
+## Teslim ve kurulum
+
+Rapor, sunum, konuşma notları ve kurulum betiği [teslim](teslim/README.md) klasöründedir. Kurulum adımları [KURULUM.md](teslim/kurulum/KURULUM.md) dosyasındadır.
+
+Depoda Setup EXE yoktur: DevExpress deneme sürümüyle derlenen dosyalar dağıtılamaz. Geçerli lisansla `teslim/kurulum/setup-olustur.ps1` betiği dosyayı üretir.
+
+Belgelerdeki örnek verili ekran görüntüleri SQL Server olmadan yeniden üretilebilir:
+
+```powershell
+dotnet run --project tools/UiSmoke -- --render .\artifacts\ekranlar dialogs
+```
+
 ## Başka bilgisayara taşıma
 
 Çalışan veritabanındaki kayıtlar ve yüklenen fotoğraflar Git ile taşınmaz. Yeni bilgisayarda önce

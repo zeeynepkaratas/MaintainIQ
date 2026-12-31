@@ -14,6 +14,7 @@ internal static class UiTheme
         UserLookAndFeel.Default.SetSkinStyle("Office 2019 Colorful");
         Localizer.Active = new EditorTexts();
         GridLocalizer.Active = new GridTexts();
+        DevExpress.XtraPivotGrid.Localization.PivotGridLocalizer.Active = new PivotTexts();
     }
 
     private sealed class EditorTexts : Localizer
@@ -27,6 +28,16 @@ internal static class UiTheme
             StringId.DateEditToday => "Bugün",
             StringId.DateEditClear => "Temizle",
             _ => base.GetLocalizedString(id)
+        };
+    }
+
+    private sealed class PivotTexts : DevExpress.XtraPivotGrid.Localization.PivotGridLocalizer
+    {
+        public override string GetLocalizedString(DevExpress.XtraPivotGrid.Localization.PivotGridStringId id) => id switch
+        {
+            DevExpress.XtraPivotGrid.Localization.PivotGridStringId.GrandTotal => "Genel toplam",
+            DevExpress.XtraPivotGrid.Localization.PivotGridStringId.TotalFormat => "{0} toplamı",
+            _ => base.GetLocalizedString(id),
         };
     }
 

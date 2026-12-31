@@ -1,0 +1,8 @@
+﻿MaintainIQ - kurulumdan önce
+
+1. 64 bit Windows 10 (1809) veya üzeri gerekir. .NET ayrıca kurulmaz; uygulamanın içindedir.
+2. Uygulama veritabanı olarak SQL Server Express (.\SQLEXPRESS) kullanır. SQL Server bu kurulumun parçası değildir.
+3. Kurulum bitince "db" klasöründeki deploy.ps1 betiğiyle veritabanını oluşturun.
+4. İlk açılışta yönetici hesabını siz oluşturursunuz. Hazır parola yoktur.
+
+Ayrıntılar: teslim/kurulum/KURULUM.md

@@ -54,8 +54,8 @@ internal sealed class LoginForm : XtraForm
         });
         intro.Controls.Add(story);
         intro.Controls.Add(new BrandPanel());
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(44, 42, 44, 28), ColumnCount = 1, RowCount = 9, BackColor = Color.White };
-        foreach (var height in new[] { 54, 58, 26, 42, 26, 42, 26, 42, 48 })
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(44, 42, 44, 28), ColumnCount = 1, RowCount = 10, BackColor = Color.White };
+        foreach (var height in new[] { 64, 52, 26, 42, 26, 42, 26, 42, 48 })
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
         layout.Controls.Add(new LabelControl { Text = "Hoş geldin", Font = new Font("Segoe UI", 25, FontStyle.Bold) });
         layout.Controls.Add(_hint);

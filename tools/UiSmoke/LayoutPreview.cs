@@ -69,8 +69,8 @@ internal static class LayoutPreview
             var planned=technician is not null;
             return new(){Id=id,Number=$"WO-ORNEK-{id:000}",EquipmentId=item,EquipmentCode=tree.Single(x=>x.Id==item).Code,EquipmentName=Name(item),Status=status,Priority=priority,
                 AssignedTechnicianId=technician,TechnicianName=technician is int t?people[t-1].FullName:null,CreatedAt=now.AddDays(-3),PlannedStartAt=planned?At(day,hour):null,PlannedEndAt=planned?At(day,hour+length):null,
-                IsPreventive=preventive,DueDate=preventive?DateTime.Today.AddDays(day):null,Description=text,ActualStartAt=status>=WorkOrderStatus.InProgress?now.AddHours(-2):null,
-                CompletedAt=status is WorkOrderStatus.Completed or WorkOrderStatus.Closed?now.AddDays(-1):null,LaborMinutes=status is WorkOrderStatus.Completed or WorkOrderStatus.Closed?95:0};
+                IsPreventive=preventive,DueDate=preventive?DateTime.Today.AddDays(day):null,Description=text,ActualStartAt=status is WorkOrderStatus.Completed or WorkOrderStatus.Closed?At(day,9):status>=WorkOrderStatus.InProgress?now.AddHours(-2):null,
+                CompletedAt=status is WorkOrderStatus.Completed or WorkOrderStatus.Closed?At(day,9).AddMinutes(95):null,LaborMinutes=status is WorkOrderStatus.Completed or WorkOrderStatus.Closed?95:0};
         }
         WorkOrderListItemDto[] orders=
         [Order(1,4,WorkOrderStatus.InProgress,Priority.Critical,1,0,9,3,false,"Motor soğutma fanı ve rulman kontrolü"),Order(2,6,WorkOrderStatus.WaitingForParts,Priority.High,3,0,13,2,false,"İş mili rulman değişimi"),
@@ -184,6 +184,66 @@ internal static class LayoutPreview
         Application.Run(form);
     }
 
+    // Belgeler için: bütün düzenleme pencereleri, ekipman sekmeleri ve iki PDF çıktısı.
+    private static void RenderDialogs(ServiceProvider provider,string directory,Action<Form,string> save)
+    {
+        void Show(Form form,string name) { using(form) { form.Show(); save(form,name); } }
+        var tree=provider.GetRequiredService<IEquipmentService>().GetTreeAsync().Result;
+        var people=provider.GetRequiredService<ITechnicianService>().GetAllAsync().Result;
+        var inventory=provider.GetRequiredService<IInventoryService>();
+        var parts=inventory.GetAllAsync().Result;
+        var suppliers=inventory.GetSuppliersAsync().Result;
+        var plan=provider.GetRequiredService<IMaintenancePlanService>().GetAllAsync().Result[0];
+        FailureCauseOption[] causes=[new(1,"MECHANICAL","Mekanik"),new(2,"ELECTRICAL","Elektrik")];
+        var now=DateTimeOffset.Now;
+        Show(new EquipmentEditor(tree[3],tree),"dlg-equipment");
+        Show(new EquipmentProfileEditor(WithId(new Equipment("ORN-CNC-01","CNC Dik İşlem DM-01","Hat B / İstasyon 01",now),6)),"dlg-equipment-profile");
+        Show(new ParentEditor(tree,2),"dlg-equipment-move");
+        Show(new FailureEditor(tree,causes),"dlg-failure");
+        Show(new FailurePhotosDialog(provider.GetRequiredService<FailurePresenter>(),provider.GetRequiredService<IFailureService>().GetListAsync().Result[0]),"dlg-failure-photos");
+        Show(new AssignDialog("WO-ORNEK-003",people,1,DateTime.Today.AddDays(1).AddHours(10),2),"dlg-assign");
+        Show(new AddPartDialog(parts.Select(x=>new PartOption(x.Id,x.Code,x.Name,x.StockQuantity))),"dlg-add-part");
+        Show(new NumberDialog("WO-ORNEK-001 • Tamamla","İşçilik (dakika) *",95,1,100_000),"dlg-complete");
+        Show(new TextDialog("WO-ORNEK-003 • İptal et","Gerekçe *","Gerekçe zorunludur.",1000),"dlg-reason");
+        Show(new PartEditor(parts[0],suppliers,"TRY"),"dlg-part");
+        Show(new ReceiveDialog(parts[0]),"dlg-receive");
+        Show(new AdjustDialog(parts[0]),"dlg-adjust");
+        Show(new SuppliersDialog(provider.GetRequiredService<InventoryPresenter>()),"dlg-suppliers");
+        Show(new SupplierEditor(suppliers[0]),"dlg-supplier");
+        Show(new TechnicianEditor(people[0]),"dlg-technician");
+        Show(new PlanEditor(null,tree),"dlg-plan");
+        Show(new UserEditor(null,people.Skip(1).ToArray()),"dlg-user");
+        Show(new ChangePasswordDialog("Parolamı değiştir",true),"dlg-password");
+        static IEnumerable<Control> All(Control root)=>root.Controls.Cast<Control>().SelectMany(x=>All(x).Prepend(x));
+        void Tabs(Form form,string name)
+        {
+            using(form)
+            {
+                form.Size=new Size(1300,900); form.Show(); Application.DoEvents();
+                if(All(form).OfType<DevExpress.XtraTreeList.TreeList>().FirstOrDefault() is { } list) list.FocusedNode=list.FindNodeByKeyID(4);
+                save(form,name+"-0");
+                foreach(var tabs in All(form).OfType<DevExpress.XtraTab.XtraTabControl>().ToArray())
+                    for(var i=1;i<tabs.TabPages.Count;i++) { tabs.SelectedTabPageIndex=i; save(form,name+"-"+i); }
+            }
+        }
+        Tabs(provider.GetRequiredService<EquipmentForm>(),"tab-equipment");
+        Tabs(provider.GetRequiredService<AdminForm>(),"tab-admin");
+        Tabs(provider.GetRequiredService<AnalysisForm>(),"tab-analysis");
+        Tabs(provider.GetRequiredService<MaintainIQ.UI.WorkOrderForm>(),"tab-order");
+        Tabs(provider.GetRequiredService<InventoryForm>(),"tab-inventory");
+        using(var form=provider.GetRequiredService<ReportForm>())
+        {
+            form.Size=new Size(1300,850); form.Show(); Application.DoEvents();
+            All(form).OfType<DevExpress.XtraEditors.SimpleButton>().Single(x=>x.Text=="Önizle").PerformClick(); save(form,"report-preview");
+        }
+        var reports=provider.GetRequiredService<ReportPresenter>();
+        var today=DateOnly.FromDateTime(DateTime.Today);
+        using var cost=reports.BuildAsync(new(ReportKind.MonthlyCost,today,today)).GetAwaiter().GetResult();
+        cost.ExportToPdf(Path.Combine(directory,"ornek-aylik-maliyet.pdf"));
+        using var order=reports.WorkOrderAsync(6).GetAwaiter().GetResult();
+        order.ExportToPdf(Path.Combine(directory,"ornek-is-emri.pdf"));
+    }
+
     // Etkileşimsiz görsel kontrol: örnek verili ekranları PNG olarak kaydeder.
     public static void Render(string path,string part)
     {
@@ -220,6 +280,7 @@ internal static class LayoutPreview
             return;
         }
         using var admin=Build(UserRole.Admin);
+        if(part=="dialogs") { RenderDialogs(admin,directory,Save); return; }
         foreach(var type in new[]{typeof(MaintainIQ.UI.WorkOrderForm),typeof(FailureForm),typeof(CalendarForm),typeof(MaintenancePlanForm),typeof(TechnicianForm),typeof(InventoryForm),typeof(AnalysisForm),typeof(ReportForm),typeof(AdvisorForm),typeof(AdminForm)})
         {
             using var form=(Form)admin.GetRequiredService(type);

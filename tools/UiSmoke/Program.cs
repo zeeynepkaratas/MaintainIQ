@@ -40,7 +40,7 @@ internal static class Program
             Environment.ExitCode = UiCheck.Run();
             return;
         }
-        if (args is ["--render", var renderDirectory, "roles" or "modules"])
+        if (args is ["--render", var renderDirectory, "roles" or "modules" or "dialogs"])
         {
             LayoutPreview.Render(renderDirectory, args[2]);
             return;

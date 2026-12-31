@@ -153,7 +153,7 @@ internal sealed class PlanEditor : EditDialog
         if (plan is null)
         {
             Field("Güncel sayaç (saat)", _hours);
-            Field("İlk bakım sayacı (saat)", _nextHours);
+            Field("İlk bakım (saat)", _nextHours);
         }
         void Toggle()
         {
