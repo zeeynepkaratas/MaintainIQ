@@ -48,6 +48,7 @@ internal sealed class FailureForm : ModuleForm, IRecordModule
         BuildFilters();
         Action("Yenile (F5)", ReloadAsync);
         Action("Arıza bildir", ReportAsync, presenter.CanReport);
+        Action("AI ile analiz et", AnalyzeAsync, icon: "overview", primary: true);
         Action("Kabul et", async () =>
         {
             var id = Selected().Id;
@@ -76,6 +77,32 @@ internal sealed class FailureForm : ModuleForm, IRecordModule
     {
         _pending = id;
         if (_layoutLoaded) await RefreshAsync();
+    }
+
+    private async Task AnalyzeAsync()
+    {
+        var row = new FailureGridRow(Selected());
+        var key = Environment.GetEnvironmentVariable("MAINTAINIQ_LLM_API_KEY");
+        if (string.IsNullOrWhiteSpace(key)) key = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+        if (string.IsNullOrWhiteSpace(key))
+            throw new DomainValidationException("OPENAI_API_KEY ortam değişkenini tanımlayıp uygulamayı yeniden açın.");
+
+        var details = $"Ekipman: {row.EquipmentName}\nCiddiyet: {row.Severity}\nAçıklama: {row.Description}";
+        var title = $"AI arıza analizi • #{row.Id}";
+        if (XtraMessageBox.Show(this, $"Bu bilgiler analiz için OpenAI'a gönderilsin mi? API ücreti oluşabilir.\n\n{details}",
+            title, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+
+        Status.Text = "Arıza analiz ediliyor…";
+        try
+        {
+            var result = await FailureAnalysis.AnalyzeAsync(key, details);
+            if (!IsDisposed)
+                XtraMessageBox.Show(this, $"{row.EquipmentName}\n\n{result}\n\nBu bir ön değerlendirmedir. Uzman doğrulaması gerekir.", title);
+        }
+        finally
+        {
+            if (!IsDisposed) Status.Text = "";
+        }
     }
 
     private async Task ResolveAsync()
