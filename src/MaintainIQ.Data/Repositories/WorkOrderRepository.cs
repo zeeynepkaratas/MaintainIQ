@@ -11,6 +11,17 @@ namespace MaintainIQ.Data.Repositories;
 public sealed class WorkOrderRepository(IUnitOfWork unitOfWork)
     : Repository<WorkOrder>(unitOfWork), IWorkOrderRepository
 {
+    private const string ListSelect = """
+        SELECT w.Id, w.Number, w.EquipmentId, e.Code AS EquipmentCode, e.Name AS EquipmentName,
+               w.Status, w.Priority, w.AssignedTechnicianId, w.CreatedAt,
+               w.PlannedStartAt, w.PlannedEndAt, p.FirstName + N' ' + p.LastName AS TechnicianName,
+               CAST(CASE WHEN w.WorkOrderType = 2 THEN 1 ELSE 0 END AS bit) AS IsPreventive,
+               w.DueDate, w.Description, w.ActualStartAt, w.CompletedAt, w.ClosedAt, w.LaborMinutes
+        FROM dbo.WorkOrder w
+        INNER JOIN dbo.Equipment e ON e.Id = w.EquipmentId
+        LEFT JOIN dbo.Person p ON p.Id = w.AssignedTechnicianId
+        """;
+
     private const string SelectByIdSql = """
         SELECT Id, WorkOrderType, Number, EquipmentId, FailureId, MaintenancePlanId, DueDate,
                Status, Priority, Description, PlannedStartAt, PlannedEndAt, AssignedTechnicianId,
@@ -88,13 +99,10 @@ public sealed class WorkOrderRepository(IUnitOfWork unitOfWork)
             throw new ArgumentOutOfRangeException(nameof(filter), "Sayfa ve sayfa boyutu geçerli olmalıdır.");
         }
 
-        const string sql = """
-            SELECT w.Id, w.Number, e.Code AS EquipmentCode, e.Name AS EquipmentName,
-                   w.Status, w.Priority, w.AssignedTechnicianId, w.CreatedAt,
-                   w.PlannedStartAt, w.PlannedEndAt
-            FROM dbo.WorkOrder w
-            INNER JOIN dbo.Equipment e ON e.Id = w.EquipmentId
+        const string sql = $"""
+            {ListSelect}
             WHERE (@Status IS NULL OR w.Status = @Status)
+              AND (@OpenOnly = 0 OR w.Status NOT IN (6, 7))
               AND (@Priority IS NULL OR w.Priority = @Priority)
               AND (@TechnicianId IS NULL OR w.AssignedTechnicianId = @TechnicianId)
               AND (@EquipmentId IS NULL OR w.EquipmentId = @EquipmentId)
@@ -128,6 +136,7 @@ public sealed class WorkOrderRepository(IUnitOfWork unitOfWork)
             Search = string.IsNullOrWhiteSpace(filter.SearchText) ? null : $"%{filter.SearchText.Trim()}%",
             SortBy = allowedSort,
             filter.Descending,
+            filter.OpenOnly,
             Offset = (filter.Page - 1) * filter.PageSize,
             filter.PageSize,
         }, cancellationToken)).ConfigureAwait(false);
@@ -173,6 +182,42 @@ public sealed class WorkOrderRepository(IUnitOfWork unitOfWork)
             Command(sql, new { EquipmentId = equipmentId }, cancellationToken)).ConfigureAwait(false);
         return rows.Select(EntityMappers.ToDomain).ToArray();
     }
+
+    public Task<WorkOrderListItemDto?> GetListItemAsync(int id, CancellationToken cancellationToken = default) =>
+        UnitOfWork.Connection.QuerySingleOrDefaultAsync<WorkOrderListItemDto>(
+            Command(ListSelect + "\nWHERE w.Id = @Id;", new { Id = id }, cancellationToken));
+
+    public Task<IReadOnlyList<WorkOrderPartLineDto>> GetPartLinesAsync(int id, CancellationToken cancellationToken = default) =>
+        QueryForOrderAsync<WorkOrderPartLineDto>("""
+            SELECT wp.SparePartId, s.Code, s.Name, wp.Quantity, s.StockQuantity,
+                   wp.UnitCostSnapshot AS UnitCost, wp.Currency
+            FROM dbo.WorkOrderPart wp INNER JOIN dbo.SparePart s ON s.Id = wp.SparePartId
+            WHERE wp.WorkOrderId = @Id ORDER BY wp.Id;
+            """, id, cancellationToken);
+
+    public Task<IReadOnlyList<WorkOrderHistoryDto>> GetHistoryAsync(int id, CancellationToken cancellationToken = default) =>
+        QueryForOrderAsync<WorkOrderHistoryDto>("""
+            SELECT h.FromStatus, h.ToStatus, CONCAT(p.FirstName, N' ', p.LastName) AS ChangedBy, h.ChangedAt, h.Reason
+            FROM dbo.WorkOrderStatusHistory h INNER JOIN dbo.Person p ON p.Id = h.ChangedByPersonId
+            WHERE h.WorkOrderId = @Id ORDER BY h.ChangedAt, h.Id;
+            """, id, cancellationToken);
+
+    public Task<IReadOnlyList<WorkOrderCommentDto>> GetCommentsAsync(int id, CancellationToken cancellationToken = default) =>
+        QueryForOrderAsync<WorkOrderCommentDto>("""
+            SELECT CONCAT(p.FirstName, N' ', p.LastName) AS Author, c.Text, c.CreatedAt
+            FROM dbo.WorkOrderComment c INNER JOIN dbo.Person p ON p.Id = c.AuthorPersonId
+            WHERE c.WorkOrderId = @Id ORDER BY c.CreatedAt, c.Id;
+            """, id, cancellationToken);
+
+    public Task AddCommentAsync(int workOrderId, WorkOrderComment comment, CancellationToken cancellationToken = default) =>
+        UnitOfWork.Connection.ExecuteAsync(Command("""
+            INSERT dbo.WorkOrderComment (WorkOrderId, AuthorPersonId, Text, CreatedAt, UpdatedAt)
+            VALUES (@WorkOrderId, @AuthorPersonId, @Text, @CreatedAt, @UpdatedAt);
+            """, new { WorkOrderId = workOrderId, comment.AuthorPersonId, comment.Text, comment.CreatedAt, comment.UpdatedAt },
+            cancellationToken));
+
+    private async Task<IReadOnlyList<T>> QueryForOrderAsync<T>(string sql, int id, CancellationToken cancellationToken) =>
+        (await UnitOfWork.Connection.QueryAsync<T>(Command(sql, new { Id = id }, cancellationToken)).ConfigureAwait(false)).ToArray();
 
     public Task AddPartAsync(
         int workOrderId,

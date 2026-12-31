@@ -1,4 +1,5 @@
 using DevExpress.XtraEditors;
+using DevExpress.XtraEditors.DXErrorProvider;
 using MaintainIQ.Services.Authentication;
 
 namespace MaintainIQ.UI;
@@ -22,6 +23,7 @@ internal sealed class LoginForm : XtraForm
     private readonly LabelControl _confirmationLabel = new() { Text = "Parola tekrar" };
     private readonly LabelControl _hint = new() { Text = "Bağlantı kontrol ediliyor…", AutoSizeMode = LabelAutoSizeMode.Vertical };
     private readonly SimpleButton _submit = new() { Text = "Giriş yap", Enabled = false, Height = 42, Dock = DockStyle.Fill };
+    private readonly DXValidationProvider _validation = new() { ValidationMode = ValidationMode.Manual };
     private bool _firstRun;
 
     public LoginForm(LoginPresenter presenter)
@@ -78,8 +80,22 @@ internal sealed class LoginForm : XtraForm
         Controls.Add(layout);
         Controls.Add(intro);
         AcceptButton = _submit;
-        Shown += async (_, _) => await InitializeAsync();
+        _validation.SetValidationRule(_username, FieldRule.Text("Kullanıcı adı zorunludur.", 80));
+        _validation.SetValidationRule(_password, new FieldRule(value => PasswordError(value?.ToString() ?? "", _firstRun)));
+        _validation.SetValidationRule(_confirmation, new FieldRule(value =>
+            _firstRun && (value?.ToString() ?? "") != _password.Text ? "Parolalar eşleşmiyor." : null));
+        Shown += async (_, _) => { UiSplash.Close(); Activate(); await InitializeAsync(); };
         _submit.Click += async (_, _) => await SubmitAsync();
+    }
+
+    internal static string? PasswordError(string password, bool firstRun) =>
+        password.Length == 0 ? "Parola zorunludur."
+            : firstRun && password.Length < 8 ? "Parola en az 8 karakter olmalıdır." : null;
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _validation.Dispose();
+        base.Dispose(disposing);
     }
 
     private async Task InitializeAsync()
@@ -98,10 +114,11 @@ internal sealed class LoginForm : XtraForm
 
     private async Task SubmitAsync()
     {
+        if (!_validation.ValidateAndFocus()) return;
         _submit.Enabled = false;
         try
         {
-            await _presenter.SubmitAsync(_firstRun, _username.Text, _password.Text, _confirmation.Text);
+            await UiOverlay.RunAsync(this, () => _presenter.SubmitAsync(_firstRun, _username.Text, _password.Text, _confirmation.Text));
             _password.Text = _confirmation.Text = string.Empty;
             DialogResult = DialogResult.OK;
             Close();

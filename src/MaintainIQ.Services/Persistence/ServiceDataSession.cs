@@ -17,6 +17,8 @@ public interface IServiceDataSession : IAsyncDisposable
     IAuditRepository Audit { get; }
     IMaintenancePlanRepository MaintenancePlans { get; }
     IAttachmentRepository Attachments { get; }
+    ISupplierRepository Suppliers { get; }
+    IPersonRepository People { get; }
 }
 
 public interface IServiceDataSessionFactory
@@ -45,6 +47,8 @@ public sealed class ServiceDataSession : IServiceDataSession
         Audit = new AuditRepository(unitOfWork);
         MaintenancePlans = new MaintenancePlanRepository(unitOfWork);
         Attachments = new AttachmentRepository(unitOfWork);
+        Suppliers = new SupplierRepository(unitOfWork);
+        People = new PersonRepository(unitOfWork);
     }
 
     public IUnitOfWork UnitOfWork { get; }
@@ -58,6 +62,8 @@ public sealed class ServiceDataSession : IServiceDataSession
     public IAuditRepository Audit { get; }
     public IMaintenancePlanRepository MaintenancePlans { get; }
     public IAttachmentRepository Attachments { get; }
+    public ISupplierRepository Suppliers { get; }
+    public IPersonRepository People { get; }
 
     public ValueTask DisposeAsync() => UnitOfWork.DisposeAsync();
 }

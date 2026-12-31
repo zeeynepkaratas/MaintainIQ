@@ -18,6 +18,23 @@ public sealed class Supplier : BaseEntity
     public string Name { get; private set; }
     public string? Contact { get; private set; }
     public bool IsActive { get; private set; } = true;
+
+    internal static Supplier Rehydrate(
+        int id, string code, string name, string? contact, bool isActive,
+        DateTimeOffset createdAt, DateTimeOffset updatedAt, byte[] rowVersion)
+    {
+        var supplier = new Supplier(code, name, createdAt, contact) { IsActive = isActive };
+        supplier.RestorePersistenceState(id, createdAt, updatedAt, rowVersion);
+        return supplier;
+    }
+
+    public void Update(string name, string? contact, bool isActive, DateTimeOffset changedAt)
+    {
+        Name = Guard.Required(name, "Tedarikçi adı", 160);
+        Contact = Guard.Optional(contact, "İletişim bilgisi", 300);
+        IsActive = isActive;
+        MarkUpdated(changedAt);
+    }
 }
 
 public sealed class SparePart : BaseEntity
@@ -57,6 +74,15 @@ public sealed class SparePart : BaseEntity
             code, name, stockQuantity, minimumStock, new Money(unitCost, currency), createdAt, supplierId);
         part.RestorePersistenceState(id, createdAt, updatedAt, rowVersion);
         return part;
+    }
+
+    /// <summary>Stok ve maliyet burada değişmez; onlar yalnızca hareket kaydı üreten işlemlerle değişir.</summary>
+    public void UpdateDetails(string name, decimal minimumStock, int? supplierId, DateTimeOffset changedAt)
+    {
+        Name = Guard.Required(name, "Parça adı", 160);
+        MinimumStock = Guard.NonNegative(minimumStock, "Minimum stok");
+        SupplierId = supplierId;
+        MarkUpdated(changedAt);
     }
 
     public void Receive(decimal quantity, Money unitCost)

@@ -122,7 +122,8 @@ public sealed class ApplicationServiceTests
         f.Technicians.GetByIdAsync(2, Arg.Any<CancellationToken>()).Returns(deactivateTarget);
         f.Technicians.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new[] { updateTarget, deactivateTarget });
         var workload = new[] { new WorkOrderListItemDto { Id = 10, Number = "WO-10" } };
-        f.WorkOrders.SearchAsync(Arg.Any<WorkOrderFilter>(), Arg.Any<CancellationToken>()).Returns(workload);
+        f.WorkOrders.SearchAsync(Arg.Is<WorkOrderFilter>(x => !x.OpenOnly), Arg.Any<CancellationToken>()).Returns(workload);
+        f.WorkOrders.SearchAsync(Arg.Is<WorkOrderFilter>(x => x.OpenOnly), Arg.Any<CancellationToken>()).Returns(Array.Empty<WorkOrderListItemDto>());
         f.WorkOrders.HasScheduleConflictAsync(
             1, Arg.Any<DateRange>(), null, Arg.Any<CancellationToken>()).Returns(false);
         var service = new TechnicianService(f.Factory, f.CurrentUser, f.Permissions, f.Clock);
@@ -161,7 +162,7 @@ public sealed class ApplicationServiceTests
         f.WorkOrders.GetByIdAsync(4, Arg.Any<CancellationToken>()).Returns(resume);
         f.WorkOrders.GetWithPartsAsync(5, Arg.Any<CancellationToken>()).Returns(addPart);
         f.WorkOrders.GetByIdAsync(6, Arg.Any<CancellationToken>()).Returns(close);
-        f.WorkOrders.GetByIdAsync(7, Arg.Any<CancellationToken>()).Returns(reopen);
+        f.WorkOrders.GetWithPartsAsync(7, Arg.Any<CancellationToken>()).Returns(reopen);
         f.WorkOrders.GetByIdAsync(8, Arg.Any<CancellationToken>()).Returns(cancel);
         f.Technicians.GetByIdAsync(9, Arg.Any<CancellationToken>()).Returns(Technician(9, true));
         f.WorkOrders.HasScheduleConflictAsync(

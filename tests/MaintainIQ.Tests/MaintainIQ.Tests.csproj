@@ -25,6 +25,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Sunum verisi senaryosu SQL olmadan gerçek servislerle sınanır. -->
+    <Compile Include="..\..\tools\ConsoleSmoke\DemoSetup.cs" Link="Demo\DemoSetup.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\MaintainIQ.Domain\MaintainIQ.Domain.csproj" />
     <ProjectReference Include="..\..\src\MaintainIQ.Data\MaintainIQ.Data.csproj" />
     <ProjectReference Include="..\..\src\MaintainIQ.Services\MaintainIQ.Services.csproj" />

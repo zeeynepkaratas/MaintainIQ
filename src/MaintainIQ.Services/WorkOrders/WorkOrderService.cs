@@ -1,3 +1,5 @@
+using MaintainIQ.Data.ReadModels;
+using MaintainIQ.Domain.Common;
 using MaintainIQ.Domain.Entities;
 using MaintainIQ.Domain.Enums;
 using MaintainIQ.Domain.ValueObjects;
@@ -8,8 +10,21 @@ using MaintainIQ.Services.Security;
 
 namespace MaintainIQ.Services.WorkOrders;
 
+public sealed record WorkOrderDetail(
+    WorkOrderListItemDto Order,
+    IReadOnlyList<WorkOrderPartLineDto> Parts,
+    IReadOnlyList<WorkOrderHistoryDto> History,
+    IReadOnlyList<WorkOrderCommentDto> Comments);
+
 public interface IWorkOrderService
 {
+    /// <summary>Filtreye uyan iş emirleri. Teknisyen yalnızca kendisine atananları görür.</summary>
+    Task<IReadOnlyList<WorkOrderListItemDto>> GetListAsync(WorkOrderFilter filter, CancellationToken cancellationToken = default);
+    Task<WorkOrderDetail> GetDetailAsync(int id, CancellationToken cancellationToken = default);
+    Task AddCommentAsync(int id, string text, CancellationToken cancellationToken = default);
+
+    /// <summary>Ekipmanın bütün iş emirleri, en yeniden eskiye. Oturum açmış her rol okuyabilir.</summary>
+    Task<IReadOnlyList<WorkOrderListItemDto>> GetForEquipmentAsync(int equipmentId, CancellationToken cancellationToken = default);
     Task AssignAsync(int id, int technicianId, DateRange window, bool approveConflict, CancellationToken cancellationToken = default);
     Task StartAsync(int id, CancellationToken cancellationToken = default);
     Task RequestPartsAsync(int id, string reason, CancellationToken cancellationToken = default);
@@ -27,7 +42,98 @@ public sealed class WorkOrderService(
     IPermissionService permissions,
     IClock clock) : IWorkOrderService
 {
+    private const int PageSize = 200;
     private readonly AuditWriter _audit = new(currentUser);
+
+    public Task<IReadOnlyList<WorkOrderListItemDto>> GetForEquipmentAsync(
+        int equipmentId,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureAuthenticated();
+        return SearchAllAsync(new WorkOrderFilter(EquipmentId: equipmentId), cancellationToken);
+    }
+
+    public Task<IReadOnlyList<WorkOrderListItemDto>> GetListAsync(
+        WorkOrderFilter filter,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureAuthenticated();
+        return SearchAllAsync(
+            SeesOnlyOwn ? filter with { TechnicianId = currentUser.PersonId } : filter, cancellationToken);
+    }
+
+    public async Task<WorkOrderDetail> GetDetailAsync(int id, CancellationToken cancellationToken = default)
+    {
+        EnsureAuthenticated();
+        return await ServiceTransaction.RunAsync(sessionFactory, async session =>
+        {
+            var order = await session.WorkOrders.GetListItemAsync(id, cancellationToken).ConfigureAwait(false)
+                ?? throw new EntityNotFoundException(nameof(WorkOrder), id);
+            if (SeesOnlyOwn)
+            {
+                EnsureOwn(order.AssignedTechnicianId);
+            }
+
+            return new WorkOrderDetail(
+                order,
+                await session.WorkOrders.GetPartLinesAsync(id, cancellationToken).ConfigureAwait(false),
+                await session.WorkOrders.GetHistoryAsync(id, cancellationToken).ConfigureAwait(false),
+                await session.WorkOrders.GetCommentsAsync(id, cancellationToken).ConfigureAwait(false));
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task AddCommentAsync(int id, string text, CancellationToken cancellationToken = default)
+    {
+        permissions.Ensure(Permission.ExecuteOwnWorkOrder);
+        return InTransactionAsync(async session =>
+        {
+            var order = await RequireAsync(session, id, false, cancellationToken).ConfigureAwait(false);
+            EnsureOwn(order.AssignedTechnicianId);
+            var now = clock.UtcNow;
+            var comment = new WorkOrderComment(currentUser.PersonId, text, now);
+            order.AddComment(comment);
+            await session.WorkOrders.AddCommentAsync(id, comment, cancellationToken).ConfigureAwait(false);
+            await _audit.WriteAsync(
+                session, nameof(WorkOrder), id.ToString(), "CommentAdded", null, new { comment.Text },
+                now, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
+    }
+
+    private Task<IReadOnlyList<WorkOrderListItemDto>> SearchAllAsync(
+        WorkOrderFilter filter, CancellationToken cancellationToken) =>
+        ServiceTransaction.RunAsync<IReadOnlyList<WorkOrderListItemDto>>(sessionFactory, async session =>
+        {
+            var result = new List<WorkOrderListItemDto>();
+            IReadOnlyList<WorkOrderListItemDto> page;
+            do
+            {
+                page = await session.WorkOrders.SearchAsync(
+                    filter with { Page = (result.Count / PageSize) + 1, PageSize = PageSize },
+                    cancellationToken).ConfigureAwait(false);
+                result.AddRange(page);
+            }
+            while (page.Count == PageSize);
+            return result;
+        }, cancellationToken);
+
+    private bool SeesOnlyOwn => currentUser.Role == UserRole.Technician;
+
+    private void EnsureAuthenticated()
+    {
+        if (!currentUser.IsAuthenticated)
+        {
+            throw new PermissionDeniedException("Bu işlem için oturum açılmalıdır.");
+        }
+    }
+
+    // BR-19: Teknisyen yalnızca kendisine atanmış iş emrinde işlem yapar.
+    private void EnsureOwn(int? assignedTechnicianId)
+    {
+        if (!IsElevated && assignedTechnicianId != currentUser.PersonId)
+        {
+            throw new PermissionDeniedException("Teknisyen yalnızca kendisine atanmış iş emrinde işlem yapabilir.");
+        }
+    }
 
     public Task AssignAsync(
         int id,
@@ -64,7 +170,10 @@ public sealed class WorkOrderService(
     {
         permissions.Ensure(Permission.ExecuteOwnWorkOrder);
         return MutateAsync(id, "WaitingForParts", (order, now) =>
-            order.RequestParts(reason, currentUser.PersonId, now), cancellationToken);
+        {
+            EnsureOwn(order.AssignedTechnicianId);
+            order.RequestParts(reason, currentUser.PersonId, now);
+        }, cancellationToken);
     }
 
     public Task AddPartAsync(
@@ -77,9 +186,11 @@ public sealed class WorkOrderService(
         return InTransactionAsync(async session =>
         {
             var order = await RequireAsync(session, id, true, cancellationToken).ConfigureAwait(false);
-            if (!IsElevated && order.AssignedTechnicianId != currentUser.PersonId)
+            EnsureOwn(order.AssignedTechnicianId);
+            // Stok tamamlama anında düşer; tamamlanmış işe eklenen parça hiç düşülmezdi.
+            if (order.Status is not (WorkOrderStatus.InProgress or WorkOrderStatus.WaitingForParts))
             {
-                throw new Domain.Common.PermissionDeniedException("Teknisyen yalnızca kendi iş emrine parça ekleyebilir.");
+                throw new BusinessRuleException("WO-PART-STATE", "Parça yalnızca devam eden veya parça bekleyen işe eklenebilir.");
             }
 
             if (order.Parts.Any(item => item.SparePartId == sparePartId))
@@ -104,7 +215,10 @@ public sealed class WorkOrderService(
     {
         permissions.Ensure(Permission.ExecuteOwnWorkOrder);
         return MutateAsync(id, "Resumed", (order, now) =>
-            order.Resume(currentUser.PersonId, now), cancellationToken);
+        {
+            EnsureOwn(order.AssignedTechnicianId);
+            order.Resume(currentUser.PersonId, now);
+        }, cancellationToken);
     }
 
     public Task CompleteAsync(int id, int laborMinutes, CancellationToken cancellationToken = default)
@@ -178,8 +292,28 @@ public sealed class WorkOrderService(
     public Task ReopenAsync(int id, string reason, CancellationToken cancellationToken = default)
     {
         permissions.Ensure(Permission.CloseReopenCancelWorkOrder);
-        return MutateAsync(id, "Reopened", (order, now) =>
-            order.Reopen(reason, currentUser.Role, currentUser.PersonId, now), cancellationToken);
+        return InTransactionAsync(async session =>
+        {
+            var order = await RequireAsync(session, id, true, cancellationToken).ConfigureAwait(false);
+            var before = Snapshot(order);
+            var now = clock.UtcNow;
+            order.Reopen(reason, currentUser.Role, currentUser.PersonId, now);
+
+            // Tamamlama parçaları yeniden düşeceği için önceki kullanım stoğa iade edilir.
+            foreach (var used in order.Parts.OrderBy(item => item.SparePartId))
+            {
+                var part = await session.SpareParts.GetForUpdateAsync(used.SparePartId, cancellationToken).ConfigureAwait(false)
+                    ?? throw new EntityNotFoundException(nameof(SparePart), used.SparePartId);
+                part.Receive(used.Quantity, part.UnitCost);
+                part.MarkUpdated(now);
+                await session.SpareParts.UpdateAsync(part, cancellationToken).ConfigureAwait(false);
+                await session.StockMovements.AddAsync(new StockMovement(
+                    part.Id, StockMovementType.Return, used.Quantity, part.StockQuantity, part.UnitCost, now,
+                    $"{order.Number} yeniden açıldı", order.Id), cancellationToken).ConfigureAwait(false);
+            }
+
+            await PersistTransitionAsync(session, order, "Reopened", before, now, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
     }
 
     public Task CancelAsync(int id, string reason, CancellationToken cancellationToken = default)

@@ -14,7 +14,10 @@ public enum Permission
     CloseReopenCancelWorkOrder,
     ManageInventory,
     ManageMaintenancePlan,
+    /// <summary>Kendi çalışma özetini görme.</summary>
     ViewAnalytics,
+    /// <summary>Tesis geneli KPI, maliyet, rapor ve analiz; teknisyende yoktur.</summary>
+    ViewPlantAnalytics,
     ManageAdvisor,
     ManageUsers,
     ViewAudit,
@@ -44,6 +47,7 @@ public sealed class PermissionService(ICurrentUser currentUser) : IPermissionSer
                 Permission.ManageInventory,
                 Permission.ManageMaintenancePlan,
                 Permission.ViewAnalytics,
+                Permission.ViewPlantAnalytics,
                 Permission.ManageAdvisor,
                 Permission.ViewAudit,
             },
@@ -57,6 +61,7 @@ public sealed class PermissionService(ICurrentUser currentUser) : IPermissionSer
             {
                 Permission.ReportFailure,
                 Permission.ViewAnalytics,
+                Permission.ViewPlantAnalytics,
             },
         };
 

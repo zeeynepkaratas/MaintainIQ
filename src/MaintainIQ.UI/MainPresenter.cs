@@ -4,19 +4,15 @@ using MaintainIQ.Services.Security;
 namespace MaintainIQ.UI;
 
 internal sealed class MainPresenter(IMaintenancePlanService plans, ICurrentUser user, IPermissionService permissions,
-    MaintainIQ.Services.Equipment.IEquipmentService equipment)
+    MaintainIQ.Services.Authentication.IAuthService auth, MaintainIQ.Services.Qr.IQrService qr)
 {
     private readonly SemaphoreSlim _runLock = new(1, 1);
-    public string SessionTitle => $"{user.Username} • {user.Role switch
-    {
-        MaintainIQ.Domain.Enums.UserRole.Admin => "Yönetici", MaintainIQ.Domain.Enums.UserRole.Supervisor => "Sorumlu",
-        MaintainIQ.Domain.Enums.UserRole.Technician => "Teknisyen", _ => "Operatör"
-    }}";
+    public string SessionTitle => $"{user.Username} • {UiLabels.Role(user.Role)}";
+    public IReadOnlyList<ModuleLink> Modules => ModuleLink.For(permissions);
     public bool CanManagePlans => permissions.HasPermission(Permission.ManageMaintenancePlan);
-    public async Task<IReadOnlyDictionary<int, string>> EquipmentNamesAsync() =>
-        (await equipment.GetTreeAsync()).ToDictionary(x => x.Id, x => x.Name);
-    public Task<IReadOnlyList<MaintainIQ.Domain.Entities.MaintenancePlan>> GetPlansAsync(CancellationToken cancellationToken) =>
-        plans.GetAllAsync(cancellationToken);
+    public Task ChangePasswordAsync(string current, string replacement) => auth.ChangePasswordAsync(current, replacement);
+    public async Task<int> FindByQrAsync(string scannedText) => (await qr.ResolveAsync(scannedText)).Id;
+    public void SignOut() => auth.Logout();
 
     public async Task<PlanGenerationResult?> RunEngineAsync(CancellationToken cancellationToken)
     {

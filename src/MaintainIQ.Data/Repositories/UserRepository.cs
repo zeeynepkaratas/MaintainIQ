@@ -1,6 +1,7 @@
 using Dapper;
 using MaintainIQ.Data.Persistence.Mappers;
 using MaintainIQ.Data.Persistence.Rows;
+using MaintainIQ.Data.ReadModels;
 using MaintainIQ.Data.Transactions;
 using MaintainIQ.Domain.Entities;
 
@@ -28,6 +29,14 @@ public sealed class UserRepository : Repository<UserAccount>, IUserRepository
             """;
         var row=await UnitOfWork.Connection.QuerySingleOrDefaultAsync<UserAccountRow>(Command(sql,new{Username=username.Trim().ToLowerInvariant()},ct)).ConfigureAwait(false);
         return row?.ToDomain();
+    }
+    public async Task<IReadOnlyList<UserListItemDto>> GetListAsync(CancellationToken cancellationToken=default)
+    {
+        const string sql="""
+            SELECT u.Id,u.PersonId,u.Username,u.Role,u.IsActive,u.LockedUntil,p.EmployeeNumber,p.FirstName,p.LastName,p.Specialty
+            FROM dbo.UserAccount u INNER JOIN dbo.Person p ON p.Id=u.PersonId ORDER BY u.Username;
+            """;
+        return (await UnitOfWork.Connection.QueryAsync<UserListItemDto>(Command(sql,cancellationToken:cancellationToken)).ConfigureAwait(false)).ToArray();
     }
     public override Task<int> AddAsync(UserAccount x,CancellationToken ct=default)
     {

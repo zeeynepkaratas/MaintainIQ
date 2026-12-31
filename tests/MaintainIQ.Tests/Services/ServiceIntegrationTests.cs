@@ -353,6 +353,8 @@ public sealed class ServiceIntegrationTests
             Audit = new ThrowingAuditRepository();
             MaintenancePlans = new MaintenancePlanRepository(unitOfWork);
             Attachments = new AttachmentRepository(unitOfWork);
+            Suppliers = new SupplierRepository(unitOfWork);
+            People = new PersonRepository(unitOfWork);
         }
 
         public IUnitOfWork UnitOfWork { get; }
@@ -366,6 +368,8 @@ public sealed class ServiceIntegrationTests
         public IAuditRepository Audit { get; }
         public IMaintenancePlanRepository MaintenancePlans { get; }
         public IAttachmentRepository Attachments { get; }
+        public ISupplierRepository Suppliers { get; }
+        public IPersonRepository People { get; }
         public ValueTask DisposeAsync() => UnitOfWork.DisposeAsync();
     }
 
@@ -373,6 +377,7 @@ public sealed class ServiceIntegrationTests
     {
         public Task<int> AddAsync(AuditLog entity, CancellationToken cancellationToken = default) =>
             Task.FromException<int>(new InvalidOperationException("Simulated audit failure."));
+        public Task<IReadOnlyList<MaintainIQ.Data.ReadModels.AuditListItemDto>> SearchAsync(MaintainIQ.Data.ReadModels.AuditFilter filter, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task DeleteAsync(AuditLog entity, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<AuditLog>> GetAllAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AuditLog?> GetByIdAsync(int id, CancellationToken cancellationToken = default) => throw new NotSupportedException();

@@ -20,10 +20,28 @@
 - [x] TileView temel ekipman kartları ve kart/ağaç geçişi kodlandı; karta tıklama ekipman detayına döner. Görsel kabul testi açık.
 - [x] Arıza tarih/ekipman/alt ağaç/ciddiyet/durum filtre paneli servis üzerinden çalışacak şekilde bağlandı. Alt ağaç, gün sınırı, birleşik filtre ve yetki testleri geçti.
 - [x] Arıza fotoğraf galerisi, tam boy önizleme ve bildirimde isteğe bağlı fotoğraf seçimi eklendi; gerçek dosya ile UI testi açık.
-- [ ] Kartlarda fotoğraf/sonraki bakım bilgisi, sürükle-bırak ve iş emri/maliyet detay sekmeleri.
-- [ ] Grid yardımcılarının tüm modüllere uygulanması ve dışa aktarma/düzen geri yükleme manuel testi.
-- [ ] Splash/overlay, AlertControl, DXValidationProvider.
+- [x] Kodlandı, SQL doğrulaması bekliyor: kartlarda fotoğraf/sonraki bakım bilgisi, onaylı sürükle-bırak taşıma, iş emri ve maliyet detay sekmeleri.
+- [x] Kodlandı, SQL doğrulaması bekliyor: düzen kaydet/geri yükle ve Excel/PDF/CSV yardımcıları bakım planı, ekipman ve arıza listelerinde ortak.
+- [x] Kodlandı, SQL doğrulaması bekliyor: açılış splash ekranı, uzun işlem göstergesi, AlertControl bildirimleri, giriş/ekipman/arıza formlarında DXValidationProvider.
 - [ ] Rol bazında uçtan uca manuel testler ve ekran görüntüleri.
+
+## SQL Server bekleyen doğrulamalar
+
+31 Aralık 2026 çalışması SQL Server olmayan bir bilgisayarda yapıldı. Aşağıdakiler **çalıştırılmadı**:
+
+- [ ] `db/deploy.ps1`, `db/verify.sql` ve 15 SQL entegrasyon testi.
+- [ ] Gerçek giriş; dört rolün menü, düğme, sekme ve sürükle-bırak yetkileri.
+- [ ] Sürükle-bırak: alt ekipmana taşıma, boş alana bırakıp köke taşıma, iptal, alt ekipmanına bırakma uyarısı ve kalıcılık.
+- [ ] Kartlarda gerçek fotoğraf ve bakım vadesi; çok sayıda ekipmanda kart fotoğraflarının yüklenme süresi (ekipman başına ayrı sorgu).
+- [ ] İş emirleri ve Maliyet sekmelerinin gerçek kayıtlarla karşılaştırılması.
+- [ ] Bakım motoru ve kayıt bildirimlerinin (AlertControl) ve işlem göstergesinin çalışan uygulamada görülmesi.
+- [ ] Excel, PDF ve CSV çıktılarının gerçek kayıtlarla manuel kabulü.
+
+SQL gerektirmeyen sonuçlar: 243 birim testi (227 mevcut + 16 yeni) ve `UiSmoke --ui-check` 9/9 başarılı.
+Örnek verili ekranlar `UiSmoke --render` ile çizilip gözle kontrol edildi.
+
+Kapanan karar: maliyet sekmesi artık `ViewPlantAnalytics` yetkisine bağlıdır. Teknisyen genel maliyeti ne ekranda görür
+ne de servisten alabilir. Güncel test sayıları ve bekleyen SQL kontrolleri [son kabul listesindedir](final-acceptance.md).
 
 Faz 8 tamamlandı olarak etiketlenmedi. Eski v0.7 etiketi değiştirilmedi.
 
@@ -71,10 +89,16 @@ SQL bağlantısı gerektirmeyen, yalnızca örnek görüntü verisi kullanan sal
 dotnet run --project tools/UiSmoke --configuration Debug -- --layout-only
 ```
 
-Bu mod normal uygulamada bulunmaz; gerçek giriş/SQL/kalıcı kayıt doğrulaması yapmaz.
+Etkileşimsiz arayüz kontrolleri ve aynı örnek verili ekranların PNG çıktısı (SQL gerekmez):
+
+```powershell
+dotnet run --project tools/UiSmoke -- --ui-check
+dotnet run --project tools/UiSmoke -- --render C:\Temp\maintainiq-ekranlar
+```
+
+Önizleme modu normal uygulamada bulunmaz; gerçek giriş/SQL/kalıcı kayıt doğrulaması yapmaz.
 Başlıkta GÖRSEL ÖNİZLEME yazar ve yazma eylemleri gizlidir. Örnek görseller gerçek fotoğraf değildir.
 
-Demo veri kurulumu: `dotnet run --project tools/ConsoleSmoke -- --setup-demo-data`.
-DMO kodlu dört ekipman, iki arıza ve iki plan ekler; tekrar çalışınca aynı kayıtları eklemez.
+Demo veri kurulumu [README](../README.md) ve [sunum senaryosunda](demo-scenario.md) anlatılır.
 Türkçe referans adlarının bozulmasına karşı db/deploy.ps1 UTF-8 okur; V006 yalnızca bozulmuş
 hazır neden adlarını onarır. db/verify.sql şema sürümü 6 ile PASS verir.

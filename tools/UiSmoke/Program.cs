@@ -1,16 +1,6 @@
-using MaintainIQ.Data.Connection;
 using MaintainIQ.Services.Authentication;
-using MaintainIQ.Services.Common;
-using MaintainIQ.Services.Equipment;
-using MaintainIQ.Services.Failures;
-using MaintainIQ.Services.Maintenance;
-using MaintainIQ.Services.Persistence;
-using MaintainIQ.Services.Security;
-using MaintainIQ.Services.WorkOrders;
 using MaintainIQ.UI;
 using Microsoft.Extensions.DependencyInjection;
-using MaintainIQ.Services.Qr;
-using MaintainIQ.Services.Attachments;
 
 // Local manual QA host. Uses real demo authentication, never modifies credentials,
 // and is not an entry point or an automatic-login mode of the shipped application.
@@ -39,44 +29,30 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        UiTheme.Apply();
         if (args is ["--export-check", var outputPath])
         {
             ExportCheck.Run(outputPath);
             return;
         }
-        if(args is ["--layout-only"])
+        if (args is ["--ui-check"])
         {
-            LayoutPreview.Run();
+            Environment.ExitCode = UiCheck.Run();
             return;
         }
-        var user = new CurrentUserContext();
-        var connections = new SqlConnectionFactory("Server=.\\SQLEXPRESS;Database=MaintainIQ;Trusted_Connection=True;TrustServerCertificate=True");
-        var sessions = new ServiceDataSessionFactory(connections);
-        var permissions = new PermissionService(user);
-        var clock = new SystemClock();
-        var numbers = new WorkOrderNumberGenerator();
-        var auth = new AuthService(sessions, user, new PasswordHasher(), clock);
-        auth.LoginAsync("maintainiq.demo", "Demo12345!").GetAwaiter().GetResult();
-        var equipment = new EquipmentService(sessions, user, permissions, clock);
-        var failures = new FailureService(sessions, user, permissions, clock, numbers);
-        var services = new ServiceCollection();
-        services.AddSingleton<ICurrentUser>(user);
-        services.AddSingleton<IPermissionService>(permissions);
-        services.AddSingleton<IEquipmentService>(equipment);
-        services.AddSingleton<IFailureService>(failures);
-        services.AddSingleton<IMaintenancePlanService>(new MaintenancePlanService(sessions, user, permissions, clock, numbers));
-        services.AddSingleton<IQrService>(new QrService(sessions, user, permissions, clock));
-        services.AddSingleton<IAttachmentService>(new AttachmentService(sessions, user, permissions, clock,
-            new AttachmentOptions { RootDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaintainIQ", "attachments") }));
-        services.AddSingleton(new EngineSettings(false, 60));
-        services.AddTransient<MainPresenter>();
-        services.AddTransient<EquipmentPresenter>();
-        services.AddTransient<FailurePresenter>();
-        services.AddTransient<EquipmentForm>();
-        services.AddTransient<FailureForm>();
-        services.AddTransient<MainForm>();
-        using var provider = services.BuildServiceProvider();
+        if (args is ["--render", var renderDirectory, "roles" or "modules"])
+        {
+            LayoutPreview.Render(renderDirectory, args[2]);
+            return;
+        }
+        if (args is ["--layout-only", ..])
+        {
+            LayoutPreview.Run(args.Length > 1 ? Enum.Parse<MaintainIQ.Domain.Enums.UserRole>(args[1], true) : MaintainIQ.Domain.Enums.UserRole.Admin);
+            return;
+        }
+        using var config = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "appsettings.json")));
+        using var provider = new ServiceCollection().AddApplication(config.RootElement).AddScreens().BuildServiceProvider();
+        provider.GetRequiredService<IAuthService>().LoginAsync("maintainiq.demo", "Demo12345!").GetAwaiter().GetResult();
         Application.Run(provider.GetRequiredService<MainForm>());
-        auth.Logout();
     }
 }

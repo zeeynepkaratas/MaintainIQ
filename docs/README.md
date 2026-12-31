@@ -9,6 +9,9 @@
 - [Faz 5 veri katmanı kontrol listesi](phase-5-checklist.md)
 - [Faz 6 servis çekirdeği kontrol listesi](phase-6-checklist.md)
 - [Faz 7 bakım motoru, KPI ve Advisor kontrol listesi](phase-7-checklist.md)
+- [Faz 8 UI kontrol listesi](phase-8-checklist.md)
+- [Faz 9-11 kontrol listesi](phase-9-11-checklist.md)
+- [Son kabul listesi](final-acceptance.md)
 - [KPI formülleri ve yürütme planı notu](kpi.md)
 - [Transaction tasarımı](transaction-design.md)
 - [Veritabanı kurulum rehberi](../db/README.md)
@@ -33,6 +36,8 @@
 - [ADR-004 Transaction sınırı](adr/ADR-004-transaction-boundary.md)
 - [ADR-005 Parola saklama](adr/ADR-005-password-storage.md)
 - [ADR-006 Advisor](adr/ADR-006-advisor.md)
+- [ADR-007 Presenter tabanlı WinForms](adr/ADR-007-ui-presenters.md)
+- [ADR-008 Operasyon ekranları](adr/ADR-008-operations-ui.md)
 
 ## Diyagram kaynakları
 

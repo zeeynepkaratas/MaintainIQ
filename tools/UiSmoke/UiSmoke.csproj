@@ -5,6 +5,7 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
+    <Using Include="System.IO" />
     <PackageReference Include="NSubstitute" Version="5.3.0" />
     <ProjectReference Include="../../src/MaintainIQ.UI/MaintainIQ.UI.csproj" />
   </ItemGroup>

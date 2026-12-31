@@ -13,37 +13,58 @@ dotnet run --project src/MaintainIQ.UI
 ```
 
 Proje .NET 9 ve DevExpress WinForms 25.2.3 kullanır. Bu hedef, kurulu Visual Studio 2022 17.14 ile uyumludur.
-Faz 8 başlangıcında giriş ekranı açılır; veritabanında hiç hesap yoksa kullanıcı kendi yönetici
-hesabını oluşturur. Normal kurulum parola atamaz. Giriş sonrası Ribbon ana pencere bakım planlarını
-listeler; motor bir kez, saatlik ve "Şimdi çalıştır" ile tetiklenir. Ekipman ve arıza ekranları
-kullanılabilir; Faz 8 kabul kontrolleri ve sonraki operasyon/raporlama ekranları henüz tamamlanmadı.
+Uygulama giriş ekranıyla açılır. Veritabanında hiç hesap yoksa ilk yönetici hesabını kullanıcı kendisi oluşturur;
+kurulum varsayılan parola atamaz ve otomatik giriş yoktur.
 
-Yerel sunum için isteğe bağlı demo hesabı:
+**Durum:** Faz 8-11 kapsamındaki ekranlar kodlandı ve SQL gerektirmeyen testlerden geçti. SQL Server gerektiren
+kontroller henüz yapılmadığı için bu fazlar tamamlanmış sayılmaz: [son kabul listesi](docs/final-acceptance.md).
+
+## Modüller
+
+| Modül | İçerik | Görebilen roller |
+|---|---|---|
+| Genel bakış | Role göre KPI kartları, grafikler, açık işler, kritik arızalar, yaklaşan bakım, stok uyarısı, hızlı işlemler | Tümü |
+| İş emirleri | Liste ve durum panosu, atama ve çakışma uyarısı, parça, yorum, zaman çizelgesi, kapatma, yeniden açma, iptal | Tümü (işlemler yetkiye bağlı) |
+| Arızalar | Bildirim, fotoğraf, birleşik filtre, kabul, iş emrine dönüştürme, çözme | Tümü |
+| Ekipman | Ağaç ve kart görünümü, sürükle-bırak taşıma, QR etiketi, garanti, geçmiş, maliyet | Tümü (maliyet teknisyene kapalı) |
+| Bakım takvimi, bakım planları | Teknisyen satırlı takvim, periyodik ve çalışma saatine bağlı planlar, bakım motoru | Tümü (yönetim yetkiye bağlı) |
+| Stok, teknisyenler, Advisor | Parça, hareket, tedarikçi; iş yükü; kanıtlı öneriler ve kararları | Yönetici, sorumlu |
+| Analiz, raporlar | KPI, Pareto, pivot; altı rapor ve PDF/Excel çıktısı | Yönetici, sorumlu, operatör |
+| Yönetim / denetim | Kullanıcı, rol, etkinlik ve parola sıfırlama; eski/yeni değerli denetim kaydı | Yönetici (denetim: sorumlu da) |
+
+Yetkiler menüde gizlenir ve ayrıca servis katmanında denetlenir: [rol-yetki matrisi](docs/permissions.md).
+
+## Yerel sunum kurulumu
+
+Yalnızca `.\SQLEXPRESS / MaintainIQ` veritabanında ve elle çalıştırılır:
 
 ```powershell
-dotnet run --project tools/ConsoleSmoke -- --setup-demo
+dotnet run --project tools/ConsoleSmoke -- --setup-demo        # yalnızca dört rolün hesapları
+dotnet run --project tools/ConsoleSmoke -- --setup-demo-data   # hesaplar + altı aylık ilişkili veri
 ```
 
-Kullanıcı: `maintainiq.demo`, parola: `Demo12345!` (yalnızca yerel demo).
-Komut sadece `.\SQLEXPRESS / MaintainIQ` üzerinde çalışır. Hiç hesap yoksa yönetici demo hesabı
-oluşturur; tekrar çalıştırıldığında aynı hesabın girişini doğrular. Var olan başka hesapların
-parolalarını değiştirmez. Uygulama otomatik giriş yapmaz; gerçek AuthService doğrulaması kullanılır.
+| Kullanıcı | Rol |
+|---|---|
+| `maintainiq.demo` | Yönetici |
+| `demo.sorumlu` | Bakım sorumlusu |
+| `demo.teknisyen` | Teknisyen |
+| `demo.operator` | Operatör |
 
-Sunum için tekrar eklenmeyen DMO örnek kayıtları: `dotnet run --project tools/ConsoleSmoke -- --setup-demo-data`.
-Görsel tasarımın ilk ekran görüntüsü [genel bakış](docs/screenshots/phase8-overview.png) altında bulunur.
+Dördünün parolası `Demo12345!` olur. Bu hesaplar yalnızca yerel sunum içindir; gerçek kullanımda oluşturulmamalıdır.
+Komut boş bir hesap tablosu veya parolası aynı olan `maintainiq.demo` hesabı ister. Var olan hesapların parolasını
+değiştirmez, kayıtları silmez ve tekrar çalıştırıldığında aynı kayıtları yeniden eklemez.
+Akış: [10 dakikalık sunum senaryosu](docs/demo-scenario.md).
 
-Faz 8'de ekipman kart/ağaç görünümü, birleşik arıza filtreleri ve arıza fotoğraf galerisi kodlandı.
-Güncel kabul durumu ve doğrulanmamış UI/SQL kontrolleri [Faz 8 kontrol listesinde](docs/phase-8-checklist.md) tutulur.
+SQL Server olmadan, örnek veriyle ekranlara bakmak için (başlıkta GÖRSEL ÖNİZLEME yazar, kayıt yapmaz):
 
-Yerel arayüz denemelerinde ekipman ekleme/düzenleme/taşıma, kart-ağaç geçişi, ekipman ve arıza
-fotoğraflarının yeniden yüklenmesi, QR kaydetme/etiket önizleme, kritik arıza filtresi,
-arıza kabulü/iş emri oluşturma, mükerrer iş emri uyarısı ve PDF çıktısı kullanıcı tarafından doğrulandı.
-Excel tarihleri ekranla aynı yerel DateTime değerine bağlandı; düzeltilmiş dosyanın manuel kabulü açıktır.
+```powershell
+dotnet run --project tools/UiSmoke -- --layout-only Admin      # Supervisor, Technician veya Operator da olabilir
+```
 
-Depo kaynak kodu, SQL şema/göç betiklerini, demo veri oluşturma aracını, testleri ve belgeleri içerir.
-Çalışan SQL veritabanındaki son kullanıcı kayıtları ve `%LOCALAPPDATA%/MaintainIQ/attachments`
-altındaki yüklenen fotoğraflar Git ile taşınmaz. Yeni bilgisayarda önce veritabanı kurulumunu,
-ardından istenirse yukarıdaki demo komutlarını çalıştırın; yüklenen fotoğraflar ayrıca yedeklenmelidir.
+## Başka bilgisayara taşıma
+
+Çalışan veritabanındaki kayıtlar ve yüklenen fotoğraflar Git ile taşınmaz. Yeni bilgisayarda önce
+veritabanını kurun, ardından istenirse demo komutunu çalıştırın; fotoğrafları ayrıca yedekleyin.
 
 Yerel açılışta DevExpress "Evaluation expired (05 Mar 2026)" ve derlemede DX1000 gözlemlendi.
 Uygulamanın açılması lisansın geçerli olduğunu göstermez; lisans geçiş maddesi açık tutulur.
@@ -87,7 +108,7 @@ dotnet test tests/MaintainIQ.Tests/MaintainIQ.Tests.csproj --filter "Category=Sq
 Çalışma saati planları `WorkingHour` periyoduyla oluşturulur. `RecordOperatingHoursAsync`
 planın ekipman sayacından alınan toplam saati kaydeder; okuma geriye gidemez. Sonraki saat eşiği
 geçilince motor iş emri üretir. Kaçırılan dönemler tek emirde birleştirilir; aynı plan/gün için
-tek emir kuralı korunur. V005 migration sayaç alanlarını ekler. Saat sayacı girişi için UI henüz yoktur.
+tek emir kuralı korunur. V005 migration sayaç alanlarını ekler. Sayaç, bakım planları ekranındaki "Çalışma saati" ile girilir.
 
 KPI'lar Ek E tanımlarıyla `KpiCalculator` içinde tek yerde hesaplanır. SQL tarafı (`ReportQueries`) kapsamı
 özyinelemeli CTE ile seçer (tüm tesis / alt ağaç / tek ekipman), Pareto, trend ve sıralamaları pencere
@@ -128,10 +149,13 @@ okunur, repoya girmez. Anahtar ya da bağlantı yoksa sistem otomatik olarak kur
 - `MaintainIQ.Services`: Uygulama iş akışları.
 - `MaintainIQ.UI`: DevExpress WinForms arayüzü.
 - `MaintainIQ.Tests`: xUnit testleri.
-- `ConsoleSmoke`: Repository'lerin SQL Server'a karşı uçtan uca kontrolü.
+- `ConsoleSmoke`: Repository'lerin SQL Server'a karşı kontrolü ve yerel sunum kurulumu.
+- `UiSmoke`: SQL gerektirmeyen arayüz kontrolleri (`--ui-check`) ve örnek verili önizleme.
 
 ## Belgeler
 
+- [Son kabul listesi](docs/final-acceptance.md)
+- [Sunum senaryosu](docs/demo-scenario.md)
 - [Kurulum notları](docs/kurulum-notlari.md)
 - [Hocaya sorulacaklar](docs/hoca-sorulari.md)
 - [Faz 1 analiz ve tasarım belgeleri](docs/README.md)

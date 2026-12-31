@@ -1,6 +1,7 @@
 using Dapper;
 using MaintainIQ.Data.Persistence.Mappers;
 using MaintainIQ.Data.Persistence.Rows;
+using MaintainIQ.Data.ReadModels;
 using MaintainIQ.Data.Transactions;
 using MaintainIQ.Domain.Entities;
 
@@ -20,6 +21,20 @@ public sealed class AuditRepository : Repository<AuditLog>, IAuditRepository
     public AuditRepository(IUnitOfWork uow):base(uow)=>_reader=new(uow,EntityMappers.ToDomain,ById,All);
     public override Task<AuditLog?> GetByIdAsync(int id,CancellationToken ct=default)=>_reader.GetByIdAsync(id,ct);
     public override Task<IReadOnlyList<AuditLog>> GetAllAsync(CancellationToken ct=default)=>_reader.GetAllAsync(ct);
+    public async Task<IReadOnlyList<AuditListItemDto>> SearchAsync(AuditFilter filter,CancellationToken cancellationToken=default)
+    {
+        const string sql="""
+            SELECT TOP (@MaxRows) a.Id,a.PerformedAt,CONCAT(p.FirstName,N' ',p.LastName) AS PerformedBy,
+                   a.EntityName,a.EntityId,a.Action,a.OldValuesJson,a.NewValuesJson
+            FROM dbo.AuditLog a INNER JOIN dbo.Person p ON p.Id=a.PerformedByPersonId
+            WHERE a.PerformedAt>=@From AND a.PerformedAt<@To
+              AND (@EntityName IS NULL OR a.EntityName=@EntityName)
+              AND (@Action IS NULL OR a.Action=@Action)
+              AND (@PersonId IS NULL OR a.PerformedByPersonId=@PersonId)
+            ORDER BY a.PerformedAt DESC,a.Id DESC;
+            """;
+        return (await UnitOfWork.Connection.QueryAsync<AuditListItemDto>(Command(sql,filter,cancellationToken)).ConfigureAwait(false)).ToArray();
+    }
     public override Task<int> AddAsync(AuditLog x,CancellationToken ct=default)
     {
         const string sql="""

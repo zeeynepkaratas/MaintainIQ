@@ -6,19 +6,39 @@ using MaintainIQ.Domain.Enums;
 using MaintainIQ.Services.Qr;
 using MaintainIQ.Services.Attachments;
 using MaintainIQ.Services.Maintenance;
+using MaintainIQ.Services.WorkOrders;
+using MaintainIQ.Services.Analytics;
 
 namespace MaintainIQ.UI;
 
 internal sealed class EquipmentPresenter(IEquipmentService equipment, IPermissionService permissions,
-    IQrService qr, IAttachmentService attachments, IFailureService failures, IMaintenancePlanService plans)
+    IQrService qr, IAttachmentService attachments, IFailureService failures, IMaintenancePlanService plans,
+    IWorkOrderService workOrders, IKpiService kpi, KpiOptions kpiOptions)
 {
     public bool CanEdit => permissions.HasPermission(Permission.ManageEquipment);
+    /// <summary>Teknisyende yoktur; servis de aynı yetkiyi denetler.</summary>
+    public bool CanViewCost => permissions.HasPermission(Permission.ViewPlantAnalytics);
+    public string Currency => kpiOptions.Currency;
     public Task<IReadOnlyList<EquipmentTreeItemDto>> LoadAsync() => equipment.GetTreeAsync();
+    public async Task<IReadOnlyDictionary<int, NextMaintenance>> NextMaintenanceAsync() =>
+        NextMaintenance.ByEquipment(await plans.GetAllAsync(), DateOnly.FromDateTime(DateTime.Today));
+    public Task<IReadOnlyList<WorkOrderListItemDto>> WorkOrdersAsync(int id) => workOrders.GetForEquipmentAsync(id);
+    public Task<EquipmentCostItem> CostAsync(int id, DateTimeOffset from, DateTimeOffset to) => kpi.GetEquipmentCostAsync(id, from, to);
+    /// <summary>Kartın küçük resmi: ekipmanın ilk fotoğrafı, yoksa null.</summary>
+    public async Task<Image?> CoverPhotoAsync(int id) =>
+        (await PhotosAsync(id)).FirstOrDefault() is { } photo ? await PhotoAsync(photo.Id) : null;
     public Task<int> CreateAsync(string code, string name, string location, int? parent) =>
         equipment.CreateAsync(new(code, name, location, parent));
     public Task UpdateAsync(int id, string name, string location) => equipment.UpdateAsync(new(id, name, location));
     public Task MoveAsync(int id, int? parent) => equipment.MoveAsync(id, parent);
     public Task DeleteAsync(int id) => equipment.DeleteAsync(id);
+    public async Task<MaintainIQ.Domain.Entities.Equipment?> ProfileAsync(EquipmentTreeItemDto item) =>
+        (await equipment.SearchAsync(item.Code)).FirstOrDefault(x => x.Id == item.Id);
+    public async Task SaveProfileAsync(MaintainIQ.Domain.Entities.Equipment current, EquipmentStatus status, bool critical, DateOnly? warranty)
+    {
+        if (critical != current.IsCritical || warranty != current.WarrantyEndDate) await equipment.SetReliabilityProfileAsync(current.Id, critical, warranty);
+        if (status != current.Status) await equipment.ChangeStatusAsync(current.Id, status);
+    }
     public Task<QrLabel> QrAsync(int id) => qr.CreateLabelAsync(id);
     public Task<IReadOnlyList<MaintainIQ.Domain.Entities.MaintenancePlan>> PlansAsync(int id) => plans.GetForEquipmentAsync(id);
     public async Task<IReadOnlyList<FailureListItemDto>> FailuresAsync(int id) =>
@@ -51,6 +71,7 @@ internal sealed class FailurePresenter(IFailureService failures, IEquipmentServi
     public Task<int> ReportAsync(int equipmentId, int causeId, FailureSeverity severity, string description) =>
         failures.ReportAsync(new(equipmentId, causeId, severity, description));
     public Task AcknowledgeAsync(int id) => failures.AcknowledgeAsync(id);
+    public Task ResolveAsync(int id) => failures.ResolveAsync(id);
     public Task<int> CreateOrderAsync(int id) => failures.CreateWorkOrderAsync(id, Priority.Normal);
     public Task<IReadOnlyList<MaintainIQ.Domain.Entities.Attachment>> PhotosAsync(int id) =>
         attachments.GetForOwnerAsync(AttachmentOwnerType.Failure,id);

@@ -25,7 +25,7 @@ public sealed class RuleBasedAdvisor(
         AnalyticsScope scope,
         CancellationToken cancellationToken = default)
     {
-        permissions.Ensure(Permission.ViewAnalytics);
+        permissions.Ensure(Permission.ManageAdvisor);
         var now = clock.UtcNow;
         var facts = await reports.GetAdvisorFactsAsync(scope, now, options.LookbackDays, cancellationToken).ConfigureAwait(false);
         return Evaluate(facts, now, options);

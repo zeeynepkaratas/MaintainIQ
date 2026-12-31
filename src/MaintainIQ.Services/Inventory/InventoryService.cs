@@ -1,3 +1,4 @@
+using MaintainIQ.Domain.Common;
 using MaintainIQ.Domain.Entities;
 using MaintainIQ.Domain.Enums;
 using MaintainIQ.Domain.ValueObjects;
@@ -8,8 +9,22 @@ using MaintainIQ.Services.Security;
 
 namespace MaintainIQ.Services.Inventory;
 
+public sealed record SparePartCommand(string Code, string Name, decimal MinimumStock, int? SupplierId, Money UnitCost);
+
+public sealed record SupplierCommand(string Code, string Name, string? Contact, bool IsActive = true);
+
+/// <summary>İş emrine parça eklemek için maliyetsiz liste.</summary>
+public sealed record PartOption(int Id, string Code, string Name, decimal StockQuantity);
+
 public interface IInventoryService
 {
+    Task<IReadOnlyList<SparePart>> GetAllAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PartOption>> GetOptionsAsync(CancellationToken cancellationToken = default);
+    Task<int> CreatePartAsync(SparePartCommand command, CancellationToken cancellationToken = default);
+    Task UpdatePartAsync(int id, string name, decimal minimumStock, int? supplierId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<Supplier>> GetSuppliersAsync(CancellationToken cancellationToken = default);
+    Task<int> CreateSupplierAsync(SupplierCommand command, CancellationToken cancellationToken = default);
+    Task UpdateSupplierAsync(int id, SupplierCommand command, CancellationToken cancellationToken = default);
     Task ReceiveAsync(int sparePartId, decimal quantity, Money unitCost, CancellationToken cancellationToken = default);
     Task AdjustAsync(int sparePartId, decimal newQuantity, string reason, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<SparePart>> GetBelowMinimumAsync(CancellationToken cancellationToken = default);
@@ -23,6 +38,102 @@ public sealed class InventoryService(
     IClock clock) : IInventoryService
 {
     private readonly AuditWriter _audit = new(currentUser);
+
+    public Task<IReadOnlyList<SparePart>> GetAllAsync(CancellationToken cancellationToken = default)
+    {
+        permissions.Ensure(Permission.ManageInventory);
+        return ServiceTransaction.RunAsync(
+            sessionFactory, session => session.SpareParts.GetAllAsync(cancellationToken), cancellationToken);
+    }
+
+    public Task<IReadOnlyList<PartOption>> GetOptionsAsync(CancellationToken cancellationToken = default)
+    {
+        permissions.Ensure(Permission.ExecuteOwnWorkOrder);
+        return ServiceTransaction.RunAsync<IReadOnlyList<PartOption>>(sessionFactory, async session =>
+            (await session.SpareParts.GetAllAsync(cancellationToken).ConfigureAwait(false))
+                .Select(part => new PartOption(part.Id, part.Code, part.Name, part.StockQuantity)).ToArray(),
+            cancellationToken);
+    }
+
+    /// <summary>Yeni parça sıfır stokla açılır; ilk miktar stok girişi hareketiyle eklenir (BR-16).</summary>
+    public Task<int> CreatePartAsync(SparePartCommand command, CancellationToken cancellationToken = default)
+    {
+        permissions.Ensure(Permission.ManageInventory);
+        return ServiceTransaction.RunAsync(sessionFactory, async session =>
+        {
+            var now = clock.UtcNow;
+            var part = new SparePart(command.Code, command.Name, 0, command.MinimumStock, command.UnitCost, now, command.SupplierId);
+            if ((await session.SpareParts.GetAllAsync(cancellationToken).ConfigureAwait(false)).Any(x => x.Code == part.Code))
+            {
+                throw new DomainValidationException($"{part.Code} kodlu parça zaten var.");
+            }
+
+            var id = await session.SpareParts.AddAsync(part, cancellationToken).ConfigureAwait(false);
+            await _audit.WriteAsync(session, nameof(SparePart), id.ToString(), "Created", null,
+                new { part.Code, part.Name, part.MinimumStock, part.SupplierId, UnitCost = part.UnitCost.Amount },
+                now, cancellationToken).ConfigureAwait(false);
+            return id;
+        }, cancellationToken);
+    }
+
+    public Task UpdatePartAsync(
+        int id, string name, decimal minimumStock, int? supplierId, CancellationToken cancellationToken = default)
+    {
+        permissions.Ensure(Permission.ManageInventory);
+        return ServiceTransaction.RunAsync(sessionFactory, async session =>
+        {
+            var part = await session.SpareParts.GetForUpdateAsync(id, cancellationToken).ConfigureAwait(false)
+                ?? throw new EntityNotFoundException(nameof(SparePart), id);
+            var before = new { part.Name, part.MinimumStock, part.SupplierId };
+            var now = clock.UtcNow;
+            part.UpdateDetails(name, minimumStock, supplierId, now);
+            await session.SpareParts.UpdateAsync(part, cancellationToken).ConfigureAwait(false);
+            await _audit.WriteAsync(session, nameof(SparePart), id.ToString(), "Updated", before,
+                new { part.Name, part.MinimumStock, part.SupplierId }, now, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<Supplier>> GetSuppliersAsync(CancellationToken cancellationToken = default)
+    {
+        permissions.Ensure(Permission.ManageInventory);
+        return ServiceTransaction.RunAsync(
+            sessionFactory, session => session.Suppliers.GetAllAsync(cancellationToken), cancellationToken);
+    }
+
+    public Task<int> CreateSupplierAsync(SupplierCommand command, CancellationToken cancellationToken = default)
+    {
+        permissions.Ensure(Permission.ManageInventory);
+        return ServiceTransaction.RunAsync(sessionFactory, async session =>
+        {
+            var now = clock.UtcNow;
+            var supplier = new Supplier(command.Code, command.Name, now, command.Contact);
+            if ((await session.Suppliers.GetAllAsync(cancellationToken).ConfigureAwait(false)).Any(x => x.Code == supplier.Code))
+            {
+                throw new DomainValidationException($"{supplier.Code} kodlu tedarikçi zaten var.");
+            }
+
+            var id = await session.Suppliers.AddAsync(supplier, cancellationToken).ConfigureAwait(false);
+            await _audit.WriteAsync(session, nameof(Supplier), id.ToString(), "Created", null,
+                new { supplier.Code, supplier.Name, supplier.Contact }, now, cancellationToken).ConfigureAwait(false);
+            return id;
+        }, cancellationToken);
+    }
+
+    public Task UpdateSupplierAsync(int id, SupplierCommand command, CancellationToken cancellationToken = default)
+    {
+        permissions.Ensure(Permission.ManageInventory);
+        return ServiceTransaction.RunAsync(sessionFactory, async session =>
+        {
+            var supplier = await session.Suppliers.GetByIdAsync(id, cancellationToken).ConfigureAwait(false)
+                ?? throw new EntityNotFoundException(nameof(Supplier), id);
+            var before = new { supplier.Name, supplier.Contact, supplier.IsActive };
+            var now = clock.UtcNow;
+            supplier.Update(command.Name, command.Contact, command.IsActive, now);
+            await session.Suppliers.UpdateAsync(supplier, cancellationToken).ConfigureAwait(false);
+            await _audit.WriteAsync(session, nameof(Supplier), id.ToString(), "Updated", before,
+                new { supplier.Name, supplier.Contact, supplier.IsActive }, now, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
+    }
 
     public Task ReceiveAsync(
         int sparePartId,
@@ -71,6 +182,7 @@ public sealed class InventoryService(
 
     public async Task<IReadOnlyList<SparePart>> GetBelowMinimumAsync(CancellationToken cancellationToken = default)
     {
+        permissions.Ensure(Permission.ManageInventory);
         await using var session = sessionFactory.Create();
         await session.UnitOfWork.BeginAsync(cancellationToken).ConfigureAwait(false);
         var result = await session.SpareParts.GetBelowMinimumAsync(cancellationToken).ConfigureAwait(false);

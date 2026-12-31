@@ -83,6 +83,7 @@ public sealed class UserAccount : BaseEntity
     }
 
     public void ChangeRole(UserRole role) => Role = role;
+    public void Rename(string username) => Username = Guard.Required(username, "Kullanıcı adı", 80).ToLowerInvariant();
 
     public void Activate() => IsActive = true;
 

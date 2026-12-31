@@ -17,6 +17,12 @@ internal sealed class EquipmentDetailPanel : UserControl
     private readonly PictureBox _qr = new() { SizeMode = PictureBoxSizeMode.Zoom, Dock = DockStyle.Top, Height = 160, BackColor = Color.White };
     private readonly GridControl _failures = new() { Dock = DockStyle.Fill };
     private readonly GridControl _plans = new() { Dock = DockStyle.Fill };
+    private readonly GridControl _orders = new() { Dock = DockStyle.Fill };
+    private readonly GridControl _cost = new() { Dock = DockStyle.Fill };
+    private readonly Label _costPeriod = new() { Dock = DockStyle.Top, Height = 52, Padding = new Padding(14, 8, 14, 0), Font = new Font("Segoe UI", 9), ForeColor = UiColors.Muted };
+    private readonly XtraTabPage _costPage = new() { Text = "Maliyet" };
+    private readonly XtraTabControl _tabs = new() { Dock = DockStyle.Fill };
+    private int? _costLoadedFor;
     private readonly FlowLayoutPanel _photos = new() { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(14), BackColor = Color.White };
     private readonly SimpleButton _upload = new() { Text = "Fotoğraf ekle", Dock = DockStyle.Bottom, Height = 42 };
     private readonly Label _loading = new() { Dock = DockStyle.Bottom, Height = 28, Padding = new Padding(16, 0, 0, 0), ForeColor = UiColors.Muted };
@@ -32,12 +38,12 @@ internal sealed class EquipmentDetailPanel : UserControl
         BackColor = Color.White;
         _name.Text = "Ekipman detayları";
         _state.Text = "Ağaçtan bir ekipman seçin";
-        var tabs = new XtraTabControl { Dock = DockStyle.Fill };
-        tabs.AppearancePage.Header.Font = new Font("Segoe UI", 9);
+        _tabs.AppearancePage.Header.Font = new Font("Segoe UI", 9);
         var general = new XtraTabPage { Text = "Genel", AutoScroll = true };
         var failure = new XtraTabPage { Text = "Arızalar" };
         var plan = new XtraTabPage { Text = "Bakım" };
         var photos = new XtraTabPage { Text = "Fotoğraflar" };
+        var orders = new XtraTabPage { Text = "İş emirleri" };
         var qrActions = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 48, Padding = new Padding(12, 3, 0, 0) };
         var save = new SimpleButton { Text = "QR kaydet", AutoSize = true };
         var print = new SimpleButton { Text = "Etiket önizle", AutoSize = true };
@@ -67,6 +73,11 @@ internal sealed class EquipmentDetailPanel : UserControl
         general.Controls.Add(summary);
         Configure(_failures);
         Configure(_plans);
+        Configure(_orders);
+        Configure(_cost);
+        orders.Controls.Add(_orders);
+        _costPage.Controls.Add(_cost);
+        _costPage.Controls.Add(_costPeriod);
         failure.Controls.Add(_failures);
         plan.Controls.Add(_plans);
         photos.Controls.Add(_photos);
@@ -75,8 +86,12 @@ internal sealed class EquipmentDetailPanel : UserControl
         _upload.Visible = presenter.CanEdit;
         _upload.Enabled = false;
         _upload.Click += async (_, _) => await UploadAsync();
-        tabs.TabPages.AddRange([general, failure, plan, photos]);
-        Controls.Add(tabs);
+        _tabs.TabPages.AddRange([general, failure, orders, plan]);
+        if (presenter.CanViewCost) _tabs.TabPages.Add(_costPage);
+        _tabs.TabPages.Add(photos);
+        // Maliyet sorgusu yalnızca sekme açıldığında çalışır.
+        _tabs.SelectedPageChanged += async (_, _) => await LoadCostAsync();
+        Controls.Add(_tabs);
         Controls.Add(_state);
         Controls.Add(_name);
         Controls.Add(_loading);
@@ -108,19 +123,25 @@ internal sealed class EquipmentDetailPanel : UserControl
         ClearPhotos();
         _failures.DataSource = null;
         _plans.DataSource = null;
+        _orders.DataSource = null;
+        _cost.DataSource = null;
+        _costPeriod.Text = "";
+        _costLoadedFor = null;
         try
         {
             var qr = _presenter.QrAsync(row.Id);
             var failures = _presenter.FailuresAsync(row.Id);
             var plans = _presenter.PlansAsync(row.Id);
             var photos = _presenter.PhotosAsync(row.Id);
-            await Task.WhenAll(qr, failures, plans, photos);
+            var orders = _presenter.WorkOrdersAsync(row.Id);
+            await Task.WhenAll(qr, failures, plans, photos, orders);
             if (IsDisposed || version != _version) return;
             _label = await qr;
             using (var stream = new MemoryStream(_label.QrPng))
             using (var image = Image.FromStream(stream)) _qr.Image = new Bitmap(image);
             _failures.DataSource = (await failures).Select(x => new { Tarih = x.ReportedAt.LocalDateTime, Ciddiyet = UiLabels.Severity(x.Severity), Durum = UiLabels.Failure(x.Status), Açıklama = x.Description }).ToArray();
             _plans.DataSource = (await plans).Select(x => new { Plan = x.Name, Periyot = $"{x.PeriodValue} {UiLabels.Period(x.PeriodUnit)}", Vade = x.NextDueDate.ToString("dd.MM.yyyy") }).ToArray();
+            _orders.DataSource = (await orders).Select(x => new { No = x.Number, Durum = UiLabels.WorkOrder(x.Status), Öncelik = UiLabels.Priority(x.Priority), Oluşturma = x.CreatedAt.LocalDateTime }).ToArray();
             var attachments = await photos;
             if (attachments.Count == 0) _photos.Controls.Add(new Label { Text = "Henüz fotoğraf eklenmedi.\nJPG veya PNG • En fazla 5 MB", AutoSize = true, ForeColor = UiColors.Muted, Padding = new Padding(8) });
             foreach (var attachment in attachments)
@@ -133,8 +154,40 @@ internal sealed class EquipmentDetailPanel : UserControl
             }
             _upload.Enabled = true;
             _loading.Text = "Detaylar güncel • QR etiketi hazır";
+            await LoadCostAsync();
         }
         catch (Exception exception) { if (!IsDisposed && version == _version) { _loading.Text = "Detaylar yüklenemedi."; UiErrors.Show(exception); } }
+    }
+
+    private async Task LoadCostAsync()
+    {
+        if (_selected is not { } row || _tabs.SelectedTabPage != _costPage || _costLoadedFor == row.Id) return;
+        _costLoadedFor = row.Id;
+        var version = _version;
+        _costPeriod.Text = "Maliyet hesaplanıyor…";
+        try
+        {
+            var to = DateTimeOffset.Now;
+            var from = to.AddYears(-1);
+            var cost = await _presenter.CostAsync(row.Id, from, to);
+            if (IsDisposed || version != _version) return;
+            string Money(decimal value) => $"{value:N2} {_presenter.Currency}";
+            _costPeriod.Text = $"{from:dd.MM.yyyy} – {to:dd.MM.yyyy} arasında kapatılan iş emirleri\nAlt ekipmanlar dahil değildir.";
+            _cost.DataSource = new[]
+            {
+                new { Kalem = "Kapatılan iş emri", Değer = cost.ClosedWorkOrders.ToString() },
+                new { Kalem = "Parça", Değer = Money(cost.PartsCost) },
+                new { Kalem = "İşçilik", Değer = Money(cost.LaborCost) },
+                new { Kalem = "Toplam", Değer = Money(cost.TotalCost) }
+            };
+        }
+        catch (Exception exception)
+        {
+            if (IsDisposed || version != _version) return;
+            _costLoadedFor = null;
+            _costPeriod.Text = "Maliyet yüklenemedi.";
+            UiErrors.Show(exception);
+        }
     }
 
     private async Task UploadAsync()

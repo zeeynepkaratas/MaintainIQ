@@ -1,3 +1,4 @@
+using MaintainIQ.Domain.Common;
 using MaintainIQ.Data.ReadModels;
 using MaintainIQ.Domain.Entities;
 using MaintainIQ.Domain.ValueObjects;
@@ -18,6 +19,8 @@ public interface ITechnicianService
 {
     Task<int> CreateAsync(CreateTechnicianCommand command, CancellationToken cancellationToken = default);
     Task UpdateAsync(int id, string firstName, string lastName, CancellationToken cancellationToken = default);
+    Task UpdateAsync(int id, string firstName, string lastName, string? specialty, CancellationToken cancellationToken = default);
+    Task ActivateAsync(int id, CancellationToken cancellationToken = default);
     Task DeactivateAsync(int id, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Technician>> GetAllAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<WorkOrderListItemDto>> GetWorkloadAsync(int technicianId, CancellationToken cancellationToken = default);
@@ -37,6 +40,11 @@ public sealed class TechnicianService(
         permissions.Ensure(Permission.AssignWorkOrder);
         return InTransactionAsync(async session =>
         {
+            if (await session.People.EmployeeNumberExistsAsync(command.EmployeeNumber, cancellationToken).ConfigureAwait(false))
+            {
+                throw new DomainValidationException($"{command.EmployeeNumber} personel numarası zaten kullanılıyor.");
+            }
+
             var now = clock.UtcNow;
             var technician = new Technician(
                 command.EmployeeNumber, command.FirstName, command.LastName, now, command.Specialty);
@@ -53,21 +61,47 @@ public sealed class TechnicianService(
         int id,
         string firstName,
         string lastName,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        EditAsync(id, "Updated", (technician, now) => technician.UpdateProfile(firstName, lastName, now), cancellationToken);
+
+    public Task UpdateAsync(
+        int id,
+        string firstName,
+        string lastName,
+        string? specialty,
+        CancellationToken cancellationToken = default) =>
+        EditAsync(id, "Updated", (technician, now) =>
+        {
+            technician.UpdateProfile(firstName, lastName, now);
+            technician.ChangeSpecialty(specialty);
+        }, cancellationToken);
+
+    public Task ActivateAsync(int id, CancellationToken cancellationToken = default) =>
+        EditAsync(id, "Activated", (technician, now) =>
+        {
+            technician.Activate();
+            technician.MarkUpdated(now);
+        }, cancellationToken);
+
+    private Task EditAsync(
+        int id, string action, Action<Technician, DateTimeOffset> change, CancellationToken cancellationToken)
     {
         permissions.Ensure(Permission.AssignWorkOrder);
         return InTransactionAsync(async session =>
         {
             var technician = await RequireAsync(session, id, cancellationToken).ConfigureAwait(false);
-            var oldValues = new { technician.FirstName, technician.LastName };
+            var oldValues = Snapshot(technician);
             var now = clock.UtcNow;
-            technician.UpdateProfile(firstName, lastName, now);
+            change(technician, now);
             await session.Technicians.UpdateAsync(technician, cancellationToken).ConfigureAwait(false);
             await _audit.WriteAsync(
-                session, nameof(Technician), id.ToString(), "Updated", oldValues,
-                new { technician.FirstName, technician.LastName }, now, cancellationToken).ConfigureAwait(false);
+                session, nameof(Technician), id.ToString(), action, oldValues,
+                Snapshot(technician), now, cancellationToken).ConfigureAwait(false);
         }, cancellationToken);
     }
+
+    private static object Snapshot(Technician technician) =>
+        new { technician.FirstName, technician.LastName, technician.Specialty, technician.IsActive };
 
     public Task DeactivateAsync(int id, CancellationToken cancellationToken = default)
     {
@@ -75,6 +109,13 @@ public sealed class TechnicianService(
         return InTransactionAsync(async session =>
         {
             var technician = await RequireAsync(session, id, cancellationToken).ConfigureAwait(false);
+            var open = await session.WorkOrders.SearchAsync(
+                new WorkOrderFilter(TechnicianId: id, OpenOnly: true, PageSize: 1), cancellationToken).ConfigureAwait(false);
+            if (open.Count > 0)
+            {
+                throw new BusinessRuleException("TECH-OPEN", "Açık iş emri olan teknisyen pasifleştirilemez. Önce işleri yeniden atayın veya kapatın.");
+            }
+
             technician.Deactivate();
             var now = clock.UtcNow;
             technician.MarkUpdated(now);
@@ -87,6 +128,7 @@ public sealed class TechnicianService(
 
     public async Task<IReadOnlyList<Technician>> GetAllAsync(CancellationToken cancellationToken = default)
     {
+        permissions.Ensure(Permission.AssignWorkOrder);
         await using var session = sessionFactory.Create();
         await session.UnitOfWork.BeginAsync(cancellationToken).ConfigureAwait(false);
         var result = await session.Technicians.GetAllAsync(cancellationToken).ConfigureAwait(false);
@@ -98,6 +140,7 @@ public sealed class TechnicianService(
         int technicianId,
         CancellationToken cancellationToken = default)
     {
+        permissions.Ensure(Permission.AssignWorkOrder);
         await using var session = sessionFactory.Create();
         await session.UnitOfWork.BeginAsync(cancellationToken).ConfigureAwait(false);
         var result = await session.WorkOrders.SearchAsync(
@@ -111,6 +154,7 @@ public sealed class TechnicianService(
         DateRange window,
         CancellationToken cancellationToken = default)
     {
+        permissions.Ensure(Permission.AssignWorkOrder);
         await using var session = sessionFactory.Create();
         await session.UnitOfWork.BeginAsync(cancellationToken).ConfigureAwait(false);
         var conflict = await session.WorkOrders.HasScheduleConflictAsync(

@@ -15,4 +15,8 @@
 | Kullanıcı/rol/ayar yönet | E | H | H | H |
 | Denetim kaydı görüntüle | E | E | H | H |
 
-`E` izinli, `H` izinsizdir. Bu tablo Faz 6'da `IPermissionService` tarafından tek yetki kaynağı olarak kodlanacaktır.
+`E` izinli, `H` izinsizdir. Tek yetki kaynağı `PermissionService` sınıfıdır; arayüz aynı kaynağı okur, servisler her işlemde yeniden denetler.
+
+"Kendi işleri" iki yetkiyle uygulanır. `ViewAnalytics` ana sayfa özetini açar; teknisyen burada yalnızca kendi işlerini görür.
+`ViewPlantAnalytics` tesis KPI'larını, maliyetleri, analizi ve raporları açar; teknisyende yoktur. Bu yüzden
+ekipmanın Maliyet sekmesi teknisyene gösterilmez ve KPI/rapor servisleri çağrıyı reddeder.

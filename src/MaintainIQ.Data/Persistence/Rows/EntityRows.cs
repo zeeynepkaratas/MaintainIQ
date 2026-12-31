@@ -69,6 +69,24 @@ internal sealed class TechnicianRow : EntityRow
     public bool IsActive { get; init; }
 }
 
+internal sealed class PersonRow : EntityRow
+{
+    public byte PersonType { get; init; }
+    public string EmployeeNumber { get; init; } = string.Empty;
+    public string FirstName { get; init; } = string.Empty;
+    public string LastName { get; init; } = string.Empty;
+    public string? Specialty { get; init; }
+    public bool IsActive { get; init; }
+}
+
+internal sealed class SupplierRow : EntityRow
+{
+    public string Code { get; init; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
+    public string? Contact { get; init; }
+    public bool IsActive { get; init; }
+}
+
 internal sealed class UserAccountRow : EntityRow
 {
     public int PersonId { get; init; }

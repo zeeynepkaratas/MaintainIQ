@@ -52,9 +52,24 @@ Renk tek başına bilgi taşımaz. Her durumda metin ve ikon birlikte gösterili
 - Klavye odağı görünürdür. `Ctrl+F` arama, `Ctrl+N` yeni kayıt, `Ctrl+S` kaydetme için ayrılır.
 - Yüksek DPI'da sabit piksel konumlandırması kullanılmaz.
 
+## Ortak davranışlar
+
+- `ModuleForm.ReloadAsync` ve yazma işlemleri 250 ms'den uzun sürerse işlem göstergesi açılır.
+- Başarılı kayıtlar sağ altta 5 saniyelik AlertControl bildirimiyle gösterilir. Otomatik bakım motoru yalnızca yeni iş emri veya hata olduğunda bildirir.
+- Zorunlu alan ve uzunluk kontrolleri `FieldRule` ile yapılır; kesin kurallar domain/servis katmanındadır.
+- Tablo düzeni kullanıcı başına `%LOCALAPPDATA%/MaintainIQ/layouts` altında saklanır. Yenileme düzeni sıfırlamaz, bozuk dosya yok sayılır.
+- Sürükle-bırak her zaman "hedefin altına" taşır ve onay ister; boş alana bırakmak köke taşır.
+
+## Modül kuralları
+
+- Tema, yazı tipi ve Türkçe DevExpress metinleri `UiTheme.Apply` ile tek yerden verilir.
+- Grafik renkleri sabittir: turkuaz `#009089`, turuncu `#c9741a`, mavi `#3d6fb6`. Durum renkleri grafik serisi olarak kullanılmaz.
+- Ana sayfa bölümleri birbirinden bağımsız yüklenir. Hata, boş liste ve veri yokluğu ayrı metinlerle gösterilir.
+- Rolün yapamayacağı eylem gizlenir; kaydın durumuna uymayan eylem pasif olur.
+- Örnek veri yalnızca `UiSmoke` önizlemesinde bulunur ve başlıkta GÖRSEL ÖNİZLEME yazar.
+
 ## Mesajlar
 
 - Domain kuralı mesajları kullanıcının neyi nasıl düzelteceğini söyler.
 - Teknik exception ve SQL ayrıntıları ekranda gösterilmez.
 - Başarılı kayıtlar kısa bildirimle, geri alınamaz eylemler açık onayla bildirilir.
-

@@ -31,10 +31,5 @@ internal static class FailureGridExport
     }
 
     public static void Xlsx(DevExpress.XtraGrid.GridControl grid, string path) =>
-        grid.ExportToXlsx(path, new DevExpress.XtraPrinting.XlsxExportOptionsEx
-        {
-            ExportType = DevExpress.Export.ExportType.DataAware,
-            SheetName = "Arızalar",
-            AllowLookupValues = DevExpress.Utils.DefaultBoolean.False
-        });
+        GridExport.Save(grid, path, "Arızalar");
 }

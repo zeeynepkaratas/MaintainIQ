@@ -9,6 +9,8 @@ internal static class UiErrors
     {
         Log(exception);
         XtraMessageBox.Show(exception is DomainException ? exception.Message
+            : exception is MaintainIQ.Data.Common.ConcurrencyException
+                ? "Bu kayıt siz çalışırken başka bir kullanıcı tarafından değiştirildi. Listeyi yenileyip (F5) işlemi tekrar deneyin."
             : "İşlem tamamlanamadı. Veritabanı bağlantısını kontrol edip yeniden deneyin.",
             "MaintainIQ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }

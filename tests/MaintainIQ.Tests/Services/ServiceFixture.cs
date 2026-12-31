@@ -25,6 +25,9 @@ internal sealed class ServiceFixture
         MaintenancePlans = Substitute.For<IMaintenancePlanRepository>();
         Attachments = Substitute.For<IAttachmentRepository>();
 
+        Suppliers = Substitute.For<ISupplierRepository>();
+        People = Substitute.For<IPersonRepository>();
+
         Session = Substitute.For<IServiceDataSession>();
         Session.UnitOfWork.Returns(UnitOfWork);
         Session.Equipment.Returns(Equipment);
@@ -37,6 +40,8 @@ internal sealed class ServiceFixture
         Session.Audit.Returns(Audit);
         Session.MaintenancePlans.Returns(MaintenancePlans);
         Session.Attachments.Returns(Attachments);
+        Session.Suppliers.Returns(Suppliers);
+        Session.People.Returns(People);
 
         Factory = Substitute.For<IServiceDataSessionFactory>();
         Factory.Create().Returns(Session);
@@ -67,6 +72,8 @@ internal sealed class ServiceFixture
     public IAuditRepository Audit { get; }
     public IMaintenancePlanRepository MaintenancePlans { get; }
     public IAttachmentRepository Attachments { get; }
+    public ISupplierRepository Suppliers { get; }
+    public IPersonRepository People { get; }
     public IServiceDataSession Session { get; }
     public IServiceDataSessionFactory Factory { get; }
     public CurrentUserContext CurrentUser { get; }

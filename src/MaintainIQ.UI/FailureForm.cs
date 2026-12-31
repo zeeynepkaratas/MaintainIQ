@@ -9,14 +9,15 @@ using MaintainIQ.Services.Failures;
 
 namespace MaintainIQ.UI;
 
-internal sealed class FailureForm : ModuleForm
+internal sealed class FailureForm : ModuleForm, IRecordModule
 {
     private readonly FailurePresenter _presenter;
     private readonly GridControl _grid = new() { Dock = DockStyle.Fill };
     private readonly GridView _view;
-    private readonly string _layoutPath;
+    private readonly GridLayoutFile _layout;
     private bool _layoutLoaded;
     private bool _equipmentLoaded;
+    private int? _pending;
     private readonly DateEdit _from = new();
     private readonly DateEdit _to = new();
     private readonly TreeListLookUpEdit _equipment = new();
@@ -41,16 +42,23 @@ internal sealed class FailureForm : ModuleForm
             if (e.Column.FieldName == "Status" && e.Value is FailureStatus status) e.DisplayText = UiLabels.Failure(status);
             if (e.Column.FieldName == "WorkOrderNumber" && e.Value is null) e.DisplayText = "—";
         };
-        _layoutPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MaintainIQ", "layouts", user.UserAccountId.ToString(), "failures.xml");
+        _layout = GridLayoutFile.For(_view, GridLayoutFile.PathFor(user.UserAccountId, "failures"));
         Controls.Add(_grid);
         _grid.BringToFront();
         BuildFilters();
         Action("Yenile (F5)", ReloadAsync);
         Action("Arıza bildir", ReportAsync, presenter.CanReport);
-        Action("Kabul et", async () => { await presenter.AcknowledgeAsync(Selected().Id); await ReloadAsync(); }, presenter.CanManage);
+        Action("Kabul et", async () =>
+        {
+            var id = Selected().Id;
+            await WithOverlayAsync(() => presenter.AcknowledgeAsync(id));
+            await ReloadAsync();
+            Notify("Arıza kabul edildi", $"{id} numaralı bildirim incelemeye alındı.");
+        }, presenter.CanManage);
         Action("İş emri oluştur", CreateOrderAsync, presenter.CanCreateOrder);
-        Action("Düzeni kaydet", () => { Directory.CreateDirectory(Path.GetDirectoryName(_layoutPath)!); _view.SaveLayoutToXml(_layoutPath); Status.Text = "Kişisel tablo düzeni kaydedildi."; return Task.CompletedTask; });
+        Action("Çözüldü", ResolveAsync, presenter.CanManage);
+        NewRecord = presenter.CanReport ? ReportAsync : null;
+        Action("Düzeni kaydet", () => { _layout.Save(); Status.Text = "Kişisel tablo düzeni kaydedildi."; return Task.CompletedTask; });
         Action("Dışa aktar", ExportAsync);
         Action("Fotoğraflar",()=>
         {
@@ -64,10 +72,23 @@ internal sealed class FailureForm : ModuleForm
         };
     }
 
+    public async Task ShowRecordAsync(int id)
+    {
+        _pending = id;
+        if (_layoutLoaded) await RefreshAsync();
+    }
+
+    private async Task ResolveAsync()
+    {
+        var row = Selected();
+        if (Confirm($"{row.EquipmentName} arızası çözüldü olarak işaretlensin mi?", "Arızayı kapat"))
+            await SaveAsync(() => _presenter.ResolveAsync(row.Id), "Arıza çözüldü", row.EquipmentName);
+    }
+
     private FailureListItemDto Selected() => (_view.GetFocusedRow() as FailureGridRow)?.Item
         ?? throw new DomainValidationException("Önce bir arıza seçin.");
 
-    protected override async Task ReloadAsync()
+    protected override async Task LoadAsync()
     {
         if (!_equipmentLoaded)
         {
@@ -102,23 +123,20 @@ internal sealed class FailureForm : ModuleForm
         };
         foreach (var pair in captions) _view.Columns[pair.Key].Caption = pair.Value;
         FailureGridExport.ConfigureDate(_view);
-        _view.Columns["EquipmentId"].Visible = false;
-        _view.Columns["CauseName"].Visible = false;
-        _view.Columns["ReportedBy"].Visible = false;
-        _view.Columns["Id"].Visible = false;
         _view.Columns["EquipmentName"].SummaryItem.SummaryType = DevExpress.Data.SummaryItemType.Count;
         _view.Columns["EquipmentName"].SummaryItem.DisplayFormat = "{0} kayıt";
         if (!_layoutLoaded)
         {
             // Give long fields most of the space; initialize once so refreshing
-            // does not discard widths the user adjusted during this session.
+            // does not discard widths or columns the user adjusted during this session.
+            foreach (var field in new[] { "EquipmentId", "CauseName", "ReportedBy", "Id" }) _view.Columns[field].Visible = false;
             _view.Columns["EquipmentName"].Width = 250;
             _view.Columns["Description"].Width = 430;
             _view.Columns["WorkOrderNumber"].Width = 280;
             _view.Columns["ReportedAt"].Width = 170;
             _view.Columns["Severity"].Width = 95;
             _view.Columns["Status"].Width = 115;
-            if (File.Exists(_layoutPath)) _view.RestoreLayoutFromXml(_layoutPath);
+            _layout.TryRestore();
             _layoutLoaded = true;
         }
         // Older saved layouts disabled auto width, leaving half the grid empty.
@@ -137,6 +155,14 @@ internal sealed class FailureForm : ModuleForm
             ("ReportedAt", 145), ("Severity", 80), ("Status", 95)
         })
             _view.Columns[field].MinWidth = LogicalToDeviceUnits(minimum);
+        if (_pending is int id)
+        {
+            _pending = null;
+            _view.ActiveFilter.Clear();
+            _view.ApplyFindFilter("");
+            for (var handle = 0; handle < _view.DataRowCount; handle++)
+                if (_view.GetRow(handle) is FailureGridRow match && match.Id == id) { _view.FocusedRowHandle = handle; _view.MakeRowVisible(handle); break; }
+        }
         Status.Text = rows.Count == 0 ? "Henüz arıza yok. Arıza bildir ile kayıt oluşturabilirsiniz." : $"{rows.Count} arıza • Sütun filtreleriyle tarih, durum ve ciddiyet seçebilirsiniz.";
     }
 
@@ -155,6 +181,7 @@ internal sealed class FailureForm : ModuleForm
         }
         foreach (var date in new[] {_from,_to})
         {
+            date.EditValue=null;
             date.Properties.NullText="Tarih seçin";
             date.Properties.AllowNullInput=DevExpress.Utils.DefaultBoolean.True;
             date.Properties.DisplayFormat.FormatString="dd.MM.yyyy";
@@ -203,10 +230,11 @@ internal sealed class FailureForm : ModuleForm
         var causes = await _presenter.CausesAsync();
         using var dialog = new FailureEditor(equipment, causes);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        var id=await _presenter.ReportAsync(dialog.EquipmentId, dialog.CauseId, dialog.Severity, dialog.DescriptionText);
+        var id=0;
+        await WithOverlayAsync(async () => id=await _presenter.ReportAsync(dialog.EquipmentId, dialog.CauseId, dialog.Severity, dialog.DescriptionText));
         if(dialog.PhotoPath is { } path)
         {
-            try {await _presenter.UploadPhotoAsync(id,path);}
+            try {await WithOverlayAsync(() => _presenter.UploadPhotoAsync(id,path));}
             catch(Exception exception)
             {
                 UiErrors.Log(exception);
@@ -214,6 +242,7 @@ internal sealed class FailureForm : ModuleForm
             }
         }
         await ReloadAsync();
+        Notify("Arıza bildirildi", $"Kayıt no: {id}");
     }
 
     private async Task CreateOrderAsync()
@@ -223,22 +252,16 @@ internal sealed class FailureForm : ModuleForm
             throw new DomainValidationException($"Bu arızaya bağlı iş emri zaten var: {row.WorkOrderNumber}");
         if (XtraMessageBox.Show(this, $"{row.Id} numaralı arızadan iş emri oluşturulsun mu?", "İş emri",
             MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-        var id = await _presenter.CreateOrderAsync(row.Id);
+        var id = 0;
+        await WithOverlayAsync(async () => id = await _presenter.CreateOrderAsync(row.Id));
         await ReloadAsync();
         Status.Text = $"İş emri oluşturuldu • kayıt no: {id}";
+        Notify("İş emri oluşturuldu", $"{row.EquipmentName} • kayıt no: {id}");
     }
 
     private Task ExportAsync()
     {
-        using var dialog = new SaveFileDialog { Filter = "Excel|*.xlsx|PDF|*.pdf|CSV|*.csv", FileName = "MaintainIQ-Arizalar" };
-        if (dialog.ShowDialog(this) != DialogResult.OK) return Task.CompletedTask;
-        switch (dialog.FilterIndex)
-        {
-            case 1: FailureGridExport.Xlsx(_grid, dialog.FileName); break;
-            case 2: _grid.ExportToPdf(dialog.FileName); break;
-            case 3: _grid.ExportToCsv(dialog.FileName); break;
-        }
-        Status.Text = "Tablo dışa aktarıldı.";
+        if (GridExport.Prompt(this, "MaintainIQ-Arizalar", _grid, "Arızalar")) Status.Text = "Tablo dışa aktarıldı.";
         return Task.CompletedTask;
     }
 }
@@ -284,13 +307,9 @@ internal sealed class FailureEditor : EditDialog
             choosePhoto.Text=Path.GetFileName(PhotoPath);
         };
         Field("Fotoğraf",choosePhoto);
-        Finish(() =>
-        {
-            _equipment.ErrorText = EquipmentId <= 0 ? "Ekipman seçin." : "";
-            _cause.ErrorText = CauseId <= 0 ? "Neden seçin." : "";
-            _description.ErrorText = DescriptionText.Length == 0 ? "Açıklama zorunludur." : "";
-            return _equipment.ErrorText.Length + _cause.ErrorText.Length + _description.ErrorText.Length == 0;
-        });
+        Rule(_equipment, FieldRule.Selected("Ekipman seçin."));
+        Rule(_cause, FieldRule.Selected("Neden seçin."));
+        Rule(_description, FieldRule.Text("Açıklama zorunludur.", 2000));
     }
     private sealed record SeverityOption(FailureSeverity Value)
     {
